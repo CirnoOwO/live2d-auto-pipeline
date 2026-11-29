@@ -27,7 +27,7 @@ This skill orchestrates the full workflow from a single character illustration t
   - `models\seethroughv0.0.2_layerdiff3d`
   - `models\seethroughv0.0.1_marigold`
 - **RealESRGAN Anime Weights**: [RealESRGAN_x4plus_anime_6B.pth](./resources/RealESRGAN_x4plus_anime_6B.pth)
-- **Auto_Vtb**: `E:\live2d\Auto_Vtb_2.4_beta\Auto_Vtb.exe` (`app\Auto_Vtb-0.6.0-*.jar`)
+- **Auto_Vtb (2.4 beta)**: `E:\live2d\Auto_Vtb_2.4_beta\Auto_Vtb.exe` (`app\Auto_Vtb-0.6.0-*.jar`, tested on [Auto_Vtb_beta 2.4 beta](https://github.com/lTwTlol/Auto_Vtb_beta))
 - **Registered MCP Servers (`~/.gemini/config/mcp_config.json`)**:
   1. **`live2d-pipeline`** (Stdio MCP: [live2d_pipeline_mcp.py](./scripts/live2d_pipeline_mcp.py)) — Full workflow automation permissions:
      - `pipeline_split_seethrough`, `pipeline_superres_3x`

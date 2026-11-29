@@ -14,7 +14,7 @@
   3. **Phase 3 — 3× 高清图层质检与精修清单**：配套 [layer_qa_checklist.md](./references/layer_qa_checklist.md)，系统化修复漏打包鞋履、平顶虹膜下看露白、错误深度排序、幻觉人耳、连体帽/披风拆分、3× 精致张嘴层与防漏缝腰部补丁。
   4. **Phase 4 — 双模式 Auto_Vtb 自动绑骨导出**：
      - **Mode A（零界面无头全自动）**：通过官方 JVM CLI（`--atlas 4096`）无需打开 GUI 窗口，5～10 秒直出全部 18 个 Cubism 5 文件。
-     - **Mode B（Studio MCP 深度精修）**：对接 [`Auto_Vtb_beta`](https://github.com/lTwTlol/Auto_Vtb_beta) / [`psd2live`](https://github.com/tsunehimatoi/psd2live) 内置 43 个 MCP 工具与 [psd2live_rig_playbook.md](./references/psd2live_rig_playbook.md)，支持严格局部胸部物理隔离（`DeformBustChest` + 像素差分热力图校验）、帽子 3D 跟随、发夹物理挂载、裙摆/刚性配饰曲线优化与嘴唇描边透明度柔化。
+     - **Mode B（Studio MCP 深度精修）**：对接 [`Auto_Vtb_beta`（2.4 beta 版）](https://github.com/lTwTlol/Auto_Vtb_beta) / [`psd2live`](https://github.com/tsunehimatoi/psd2live) 内置 43 个 MCP 工具与 [psd2live_rig_playbook.md](./references/psd2live_rig_playbook.md)，支持严格局部胸部物理隔离（`DeformBustChest` + 像素差分热力图校验）、帽子 3D 跟随、发夹物理挂载、裙摆/刚性配饰曲线优化与嘴唇描边透明度柔化。
   5. **Phase 5 — 标准化重命名与完整性校验**：自动统一文件与 `4096×4096` 贴图集前缀、重写全部 JSON 引用，校验 `0` 残留引用与单页 4K 贴图集。
   6. **Phase 6 — VTube Studio `512×512` 专属图标与 `.vtube.json` 自动绑定**：自动生成圆角适配的 `icon.png`，并**自动写入 `<ModelName>.vtube.json`（绑定 `FileReferences.Icon = "icon.png"` 及默认 15 项面捕参数）**，拖入 VTube Studio 首次加载即直接显示头像，告别 `No Icon`。
   7. **Phase 7 — 可编辑工程强制归档**：自动将修复后 `3× HD PSD`、`.cmo3`、`.psd2live.json`（及 `.psd2live`）、单层 3× PNG 与修复脚本归档至 `<CHAR_DIR>/project/`，方便日后在 Photoshop / CSP / Auto_Vtb / Live2D Cubism Editor 中继续二次编辑。
@@ -54,7 +54,7 @@
 
 1. **[see-through](https://github.com/shitagaki-lab/see-through)**（CUDA GPU Python 虚拟环境 + `seethroughv0.0.2_layerdiff3d` 与 `seethroughv0.0.1_marigold` 权重）。
    - 确保该 Python 环境已安装 `torch`（CUDA）、`pillow`、`opencv-python`、`numpy`、`psd-tools`。
-2. **[Auto_Vtb_beta](https://github.com/lTwTlol/Auto_Vtb_beta)**（基于母项目 **[psd2live](https://github.com/tsunehimatoi/psd2live)** 的桌面发行版）。
+2. **[Auto_Vtb_beta（2.4 beta 版）](https://github.com/lTwTlol/Auto_Vtb_beta)**（基于母项目 **[psd2live](https://github.com/tsunehimatoi/psd2live)** 的桌面发行版，实测验证版本：`Auto_Vtb 2.4 beta`）。
 3. **Java 21+**（用于 Mode A 零界面调用 Auto_Vtb 官方 CLI：`io.github.psd2live.MainKt`）。
 4. **RealESRGAN Anime 6B 权重**：
    - 首次运行 `step2_psd_superres_3x.py` 时若本地不存在权重，会自动从官方 Release 下载至 `resources/RealESRGAN_x4plus_anime_6B.pth`；
@@ -155,7 +155,7 @@ This skill orchestrates and integrates the following amazing open-source project
 
 | Project | Role in Pipeline | License |
 | :--- | :--- | :---: |
-| **[Auto_Vtb_beta](https://github.com/lTwTlol/Auto_Vtb_beta)** by `@lTwTlol` | Desktop Live2D auto-rigging, Cubism 5 export & local MCP runtime | `GPL-3.0` |
+| **[Auto_Vtb_beta (2.4 beta)](https://github.com/lTwTlol/Auto_Vtb_beta)** by `@lTwTlol` | Desktop Live2D auto-rigging, Cubism 5 export & local MCP runtime (tested on **2.4 beta**) | `GPL-3.0` |
 | **[psd2live](https://github.com/tsunehimatoi/psd2live)** by `@tsunehimatoi` | Parent project of Auto_Vtb — automated PSD-to-Live2D mesh/deformer/physics/animation engine | `GPL-3.0` |
 | **[see-through](https://github.com/shitagaki-lab/see-through)** by `shitagaki-lab` | Single-image anime character layer decomposition (LayerDiff3D + Marigold, SIGGRAPH 2026) | `Apache-2.0` |
 | **[Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN)** by `@xinntao` | `RealESRGAN_x4plus_anime_6B` neural super-resolution model | `BSD-3-Clause` |
