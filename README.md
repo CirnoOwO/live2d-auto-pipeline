@@ -1,24 +1,26 @@
+<p align="center">
+  <b>English</b> | <a href="./README.zh-CN.md">简体中文</a> | <a href="./README.ja.md">日本語</a>
+</p>
+
 # Live2D Auto Pipeline (Agent Skill + MCP Server)
 
-> **单张正面立绘 → 全自动 3× 高清（3840×3840 / 4K 单页贴图集）Live2D Cubism 5 模型（VTube Studio 开箱即用 + 自动图标绑定 + 可编辑工程留存）**
->
-> End-to-end AI Agent Skill & Companion Stdio MCP Server for turning a single front-facing anime character illustration into a production-ready **3× HD Live2D Cubism 5 model** for **VTube Studio**.
+> **Single front-facing anime illustration → Fully automated 3× HD (`3840×3840` / single `4096×4096` atlas) Live2D Cubism 5 model ready for VTube Studio, with automatic icon binding and editable project archival.**
 
 ---
 
-## ✨ Highlights / 核心特性
+## ✨ Highlights
 
-- **7-Phase End-to-End Automation / 七阶段完整闭环**：
-  1. **Phase 1 — AI 自动拆层**：调用 [`see-through`](https://github.com/shitagaki-lab/see-through)（LayerDiff3D + Marigold 深度估计）将单张正面立绘拆分为含左右分离的 `1280×1280` 分层 PSD。
-  2. **Phase 2 — 拆层后即刻 3× GPU 超分锁色**：使用 `RealESRGAN_x4plus_anime_6B` 对全部图层独立进行透明边缘外扩防黑边、RGB+Alpha 双通 4×→3× 超分与低频锁色，生成 `3840×3840` 高清 PSD（先超分再修图绑骨，避免返工）。
-  3. **Phase 3 — 3× 高清图层质检与精修清单**：配套 [layer_qa_checklist.md](./references/layer_qa_checklist.md)，系统化修复漏打包鞋履、平顶虹膜下看露白、错误深度排序、幻觉人耳、连体帽/披风拆分、3× 精致张嘴层与防漏缝腰部补丁。
-  4. **Phase 4 — 双模式 Auto_Vtb 自动绑骨导出**：
-     - **Mode A（零界面无头全自动）**：通过官方 JVM CLI（`--atlas 4096`）无需打开 GUI 窗口，5～10 秒直出全部 18 个 Cubism 5 文件。
-     - **Mode B（Studio MCP 深度精修）**：对接 [`Auto_Vtb_beta`（2.4 beta 版）](https://github.com/lTwTlol/Auto_Vtb_beta) / [`psd2live`](https://github.com/tsunehimatoi/psd2live) 内置 43 个 MCP 工具与 [psd2live_rig_playbook.md](./references/psd2live_rig_playbook.md)，支持严格局部胸部物理隔离（`DeformBustChest` + 像素差分热力图校验）、帽子 3D 跟随、发夹物理挂载、裙摆/刚性配饰曲线优化与嘴唇描边透明度柔化。
-  5. **Phase 5 — 标准化重命名与完整性校验**：自动统一文件与 `4096×4096` 贴图集前缀、重写全部 JSON 引用，校验 `0` 残留引用与单页 4K 贴图集。
-  6. **Phase 6 — VTube Studio `512×512` 专属图标与 `.vtube.json` 自动绑定**：自动生成圆角适配的 `icon.png`，并**自动写入 `<ModelName>.vtube.json`（绑定 `FileReferences.Icon = "icon.png"` 及默认 15 项面捕参数）**，拖入 VTube Studio 首次加载即直接显示头像，告别 `No Icon`。
-  7. **Phase 7 — 可编辑工程强制归档**：自动将修复后 `3× HD PSD`、`.cmo3`、`.psd2live.json`（及 `.psd2live`）、单层 3× PNG 与修复脚本归档至 `<CHAR_DIR>/project/`，方便日后在 Photoshop / CSP / Auto_Vtb / Live2D Cubism Editor 中继续二次编辑。
-- **自带零依赖本地 MCP 服务器 (`live2d-pipeline`)**：基于纯 Python 标准库实现 Stdio MCP，向 Antigravity / Claude Code / Cursor / Codex 等 AI 宿主直接暴露 **11 个端到端流程工具**。
+- **7-Phase End-to-End Automation**:
+  1. **Phase 1 — AI Layer Decomposition**: Runs [`see-through`](https://github.com/shitagaki-lab/see-through) (LayerDiff3D + Marigold depth estimation) to decompose a single front-facing anime illustration into a `1280×1280` left/right-split layered PSD.
+  2. **Phase 2 — Immediate 3× GPU Super-Resolution with Color Locking**: Runs `RealESRGAN_x4plus_anime_6B` independently per layer with straight-alpha edge bleeding, dual RGB + Alpha 4×→3× upscaling, and low-frequency color locking to produce a crisp `3840×3840` HD PSD *before* artwork touch-ups and rigging.
+  3. **Phase 3 — 3× HD Layer Visual QA & Repair**: Guided by [layer_qa_checklist.md](./references/layer_qa_checklist.md) to systematically fix missing footwear, flat-topped irises (downward-gaze gaps), painter-order errors, hallucinated ears, fused hats/cloaks, petite 3× open mouths, and waist gap patches.
+  4. **Phase 4 — Dual-Mode Auto_Vtb Rigging & Cubism 5 Export**:
+     - **Mode A (Zero-GUI Headless Full-Auto)**: Invokes Auto_Vtb's official JVM CLI (`--atlas 4096`) with zero GUI window to export all 18 Cubism 5 files in 5–10 seconds.
+     - **Mode B (Studio MCP Rig Polish)**: Integrates with the 43 built-in MCP tools in [`Auto_Vtb_beta` (2.4 beta)](https://github.com/lTwTlol/Auto_Vtb_beta) / [`psd2live`](https://github.com/tsunehimatoi/psd2live) and [psd2live_rig_playbook.md](./references/psd2live_rig_playbook.md) for chest-only bust bounce isolation (`DeformBustChest` + pixel-diff heatmap verification), 3D hat tracking, hairclip physics binding, monotonic skirt/prop curves, and delicate mouth lip opacity.
+  5. **Phase 5 — Clean Renaming & Integrity Validation**: Normalizes all filenames and the `4096×4096` texture atlas folder, rewrites all JSON references, and asserts zero leftover references and a valid RGBA atlas.
+  6. **Phase 6 — VTube Studio `512×512` Icon & Automatic `.vtube.json` Binding**: Generates a rounded-square-friendly `icon.png` and automatically writes `<ModelName>.vtube.json` with `FileReferences.Icon = "icon.png"` plus 15 standard face-tracking parameters so VTube Studio displays the model icon automatically on first import.
+  7. **Phase 7 — Mandatory Editable Project Archival**: Archives the repaired `3× HD PSD`, editable `.cmo3`, `.psd2live.json` (and optional `.psd2live`), individual 3× layer PNGs, and the Phase 3 repair script into `<CHAR_DIR>/project/` for future edits in Photoshop, Clip Studio Paint, Auto_Vtb, or Live2D Cubism Editor.
+- **Zero-Dependency Companion MCP Server (`live2d-pipeline`)**: Pure Python standard-library Stdio MCP server exposing **11 end-to-end workflow tools** to Antigravity, Claude Code, Cursor, Codex, and other MCP hosts.
 
 ---
 
@@ -47,28 +49,27 @@
 
 ---
 
-## 📦 Prerequisites & Setup / 环境准备
+## 📦 Prerequisites & Setup
 
-### 1. Upstream Dependencies / 依赖的上游工具
-本仓库仅包含编排 Skill、精修/校验脚本与伴生 MCP 服务器；请先在本地安装以下上游项目：
+### 1. Upstream Dependencies
+This repository contains only the orchestration Agent Skill, QA/repair references, helper scripts, and companion MCP server. Please install the upstream tools locally first:
 
-1. **[see-through](https://github.com/shitagaki-lab/see-through)**（CUDA GPU Python 虚拟环境 + `seethroughv0.0.2_layerdiff3d` 与 `seethroughv0.0.1_marigold` 权重）。
-   - 确保该 Python 环境已安装 `torch`（CUDA）、`pillow`、`opencv-python`、`numpy`、`psd-tools`。
-2. **[Auto_Vtb_beta（2.4 beta 版）](https://github.com/lTwTlol/Auto_Vtb_beta)**（基于母项目 **[psd2live](https://github.com/tsunehimatoi/psd2live)** 的桌面发行版，实测验证版本：`Auto_Vtb 2.4 beta`）。
-3. **Java 21+**（用于 Mode A 零界面调用 Auto_Vtb 官方 CLI：`io.github.psd2live.MainKt`）。
-4. **RealESRGAN Anime 6B 权重**：
-   - 首次运行 `step2_psd_superres_3x.py` 时若本地不存在权重，会自动从官方 Release 下载至 `resources/RealESRGAN_x4plus_anime_6B.pth`；
-   - 也可手动下载：[`RealESRGAN_x4plus_anime_6B.pth`](https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.2.4/RealESRGAN_x4plus_anime_6B.pth) 并放入 `resources/` 目录。
+1. **[see-through](https://github.com/shitagaki-lab/see-through)**: CUDA GPU Python virtual environment with local `seethroughv0.0.2_layerdiff3d` and `seethroughv0.0.1_marigold` weights, plus `torch` (CUDA), `pillow`, `opencv-python`, `numpy`, and `psd-tools`.
+2. **[Auto_Vtb_beta (2.4 beta)](https://github.com/lTwTlol/Auto_Vtb_beta)**: Desktop distribution based on parent project **[psd2live](https://github.com/tsunehimatoi/psd2live)** (tested and verified on **Auto_Vtb 2.4 beta**).
+3. **Java 21+**: Required for Mode A zero-GUI headless export via Auto_Vtb's official CLI (`io.github.psd2live.MainKt`).
+4. **RealESRGAN Anime 6B Weights**:
+   - On first run, `step2_psd_superres_3x.py` automatically downloads `RealESRGAN_x4plus_anime_6B.pth` from the official release if missing.
+   - Or download [`RealESRGAN_x4plus_anime_6B.pth`](https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.2.4/RealESRGAN_x4plus_anime_6B.pth) manually and place it in `resources/`.
 
-### 2. Install as an Agent Skill / 安装为 Agent Skill
-将本仓库克隆到您的 Agent Skills 目录（例如 `~/.gemini/config/skills/live2d-auto-pipeline` 或项目工作区 `skills/live2d-auto-pipeline`）：
+### 2. Install as an Agent Skill
+Clone this repository into your agent's skills directory (for example `~/.gemini/config/skills/live2d-auto-pipeline` or your workspace `skills/live2d-auto-pipeline`):
 
 ```bash
 git clone https://github.com/CirnoOwO/live2d-auto-pipeline.git
 ```
 
-### 3. Configure MCP Server / 配置 MCP 服务器
-参考 [mcp_config.example.json](./mcp_config.example.json)，将 `live2d-pipeline`（以及 Auto_Vtb 的 `psd2live`）添加到您的 MCP 配置文件（例如 Antigravity 的 `~/.gemini/config/mcp_config.json`）：
+### 3. Configure MCP Servers
+See [mcp_config.example.json](./mcp_config.example.json) and add `live2d-pipeline` alongside Auto_Vtb's `psd2live` in your MCP configuration (e.g. `~/.gemini/config/mcp_config.json`):
 
 ```json
 {
@@ -80,29 +81,29 @@ git clone https://github.com/CirnoOwO/live2d-auto-pipeline.git
       }
     },
     "live2d-pipeline": {
-      "command": "E:\\live2d\\see-through\\.venv\\Scripts\\python.exe",
+      "command": "<PATH_TO_SEETHROUGH_VENV>\\Scripts\\python.exe",
       "args": [
         "<PATH_TO_REPO>\\scripts\\live2d_pipeline_mcp.py"
       ],
       "env": {
-        "SEETHROUGH_DIR": "E:\\live2d\\see-through",
-        "AUTO_VTB_DIR": "E:\\live2d\\Auto_Vtb_2.4_beta"
+        "SEETHROUGH_DIR": "<PATH_TO_SEETHROUGH_REPO>",
+        "AUTO_VTB_DIR": "<PATH_TO_AUTO_VTB_2.4_BETA>"
       }
     }
   }
 }
 ```
 
-### 4. Environment Variables / 环境变量说明
+### 4. Environment Variables
 
 | Variable | Description | Default |
 | :--- | :--- | :--- |
 | `SEETHROUGH_DIR` | Path to local `see-through` repository | `E:\live2d\see-through` |
 | `AUTO_VTB_DIR` | Path to local `Auto_Vtb` directory (containing `Auto_Vtb.exe` & `app/`) | `E:\live2d\Auto_Vtb_2.4_beta` |
 | `REALESRGAN_WEIGHTS` | Path to `RealESRGAN_x4plus_anime_6B.pth` | `<repo>/resources/RealESRGAN_x4plus_anime_6B.pth` |
-| `LIVE2D_PYTHON` | Python executable for subprocess stages | Current `sys.executable` |
+| `LIVE2D_PYTHON` | Python executable used for pipeline subprocesses | Current `sys.executable` |
 | `PSD2LIVE_MCP_CONFIG` | Path to `mcp_config.json` containing `psd2live` auth | `~/.gemini/config/mcp_config.json` |
-| `PSD2LIVE_MCP_URL` / `PSD2LIVE_MCP_TOKEN` | Optional direct override for Auto_Vtb `psd2live` MCP endpoint & token | Read from `PSD2LIVE_MCP_CONFIG` |
+| `PSD2LIVE_MCP_URL` / `PSD2LIVE_MCP_TOKEN` | Optional direct override for Auto_Vtb `psd2live` MCP URL & Bearer token | Loaded from `PSD2LIVE_MCP_CONFIG` |
 
 ---
 
@@ -110,16 +111,16 @@ git clone https://github.com/CirnoOwO/live2d-auto-pipeline.git
 
 | Tool Name | Phase | Description |
 | :--- | :---: | :--- |
-| `pipeline_split_seethrough` | 1 | Run `see-through` (LayerDiff3D + Marigold) to split a single illustration into a 1× layered PSD |
+| `pipeline_split_seethrough` | 1 | Run `see-through` (LayerDiff3D + Marigold) to split an illustration into a 1× layered PSD |
 | `pipeline_superres_3x` | 2 | GPU RealESRGAN 3× super-resolution (`1280 → 3840`) with edge bleeding & color locking |
 | `auto_vtb_headless_export` | 4A | **Zero-GUI** official Auto_Vtb CLI auto-rig & Cubism 5 export (`4096×4096` atlas) |
 | `auto_vtb_launch` | 4B | Launch `Auto_Vtb.exe` and wait for `psd2live` MCP on port `23871` |
-| `auto_vtb_open_psd` | 4B | Focus Auto_Vtb, open PSD via `Ctrl+Shift+O`, wait for auto-rig completion |
+| `auto_vtb_open_psd` | 4B | Focus Auto_Vtb, open PSD via `Ctrl+Shift+O`, and wait for auto-rigging to finish |
 | `pipeline_rig_polish_standard` | 4B | Standard MCP polish: chest-only `DeformBustChest`, monotonic skirt physics, mouth lip opacity |
-| `auto_vtb_save_project_gui` | 4B/7 | Save portable `.psd2live` workspace via `Ctrl+Shift+S` |
+| `auto_vtb_save_project_gui` | 4B/7 | Save portable `.psd2live` workspace archive via `Ctrl+Shift+S` |
 | `auto_vtb_export_gui` | 4B | Trigger Export To Directory via `Ctrl+Shift+G` and wait for Cubism export |
-| `pipeline_rename_validate` | 5 | Clean ASCII rename, rewrite all JSON refs, verify `0` leftovers & 4K RGBA atlas |
-| `pipeline_generate_vts_icon` | 6 | Render `512×512` `icon.png` + auto-write `<ModelName>.vtube.json` with `Icon: "icon.png"` |
+| `pipeline_rename_validate` | 5 | Clean ASCII rename, rewrite all JSON references, verify 0 leftovers & 4K RGBA atlas |
+| `pipeline_generate_vts_icon` | 6 | Render `512×512` `icon.png` + auto-write `<ModelName>.vtube.json` (`Icon: "icon.png"`) |
 | `pipeline_archive_project` | 7 | Archive editable `_3x_HD.psd`, `.cmo3`, `.psd2live.json`, repaired PNG layers & script |
 
 ---
@@ -128,15 +129,17 @@ git clone https://github.com/CirnoOwO/live2d-auto-pipeline.git
 
 ```text
 live2d-auto-pipeline/
+├── README.md                            # English documentation (default)
+├── README.zh-CN.md                      # Simplified Chinese documentation
+├── README.ja.md                         # Japanese documentation
 ├── SKILL.md                             # Main Agent Skill specification (Phases 1–7)
-├── README.md                            # Documentation (this file)
 ├── LICENSE                              # MIT License (for this skill & glue scripts)
 ├── mcp_config.example.json              # Example MCP registration config
 ├── references/
 │   ├── layer_qa_checklist.md            # Phase 3 3× HD artwork QA & repair checklist
 │   └── psd2live_rig_playbook.md         # Phase 4 psd2live MCP rigging & physics playbook
 ├── resources/
-│   └── .gitkeep                         # Place RealESRGAN_x4plus_anime_6B.pth here (auto-downloaded)
+│   └── .gitkeep                         # RealESRGAN_x4plus_anime_6B.pth location (auto-downloaded)
 └── scripts/
     ├── live2d_pipeline_mcp.py           # Zero-dependency Stdio MCP server (11 tools)
     ├── psd2live_mcp_client.py           # Streamable HTTP client for Auto_Vtb psd2live MCP
@@ -149,9 +152,9 @@ live2d-auto-pipeline/
 
 ---
 
-## 🙏 Acknowledgements & Upstream Credits / 致谢与上游项目
+## 🙏 Acknowledgements & Upstream Credits
 
-This skill orchestrates and integrates the following amazing open-source projects — please visit, star, and respect the original licenses of every upstream project:
+This skill orchestrates and integrates the following open-source projects. Please support and respect the original licenses of each upstream repository:
 
 | Project | Role in Pipeline | License |
 | :--- | :--- | :---: |
@@ -163,4 +166,4 @@ This skill orchestrates and integrates the following amazing open-source project
 ## 📄 License
 
 The skill instructions, checklists, MCP bridge, and orchestration scripts in this repository are licensed under the **[MIT License](./LICENSE)**.  
-Upstream tools and model weights (`Auto_Vtb_beta`, `psd2live`, `see-through`, `Real-ESRGAN`) are NOT bundled in this repository and remain subject to their respective upstream licenses (`GPL-3.0`, `Apache-2.0`, `BSD-3-Clause`).
+Upstream tools and model weights (`Auto_Vtb_beta`, `psd2live`, `see-through`, `Real-ESRGAN`) are not bundled in this repository and remain subject to their respective upstream licenses (`GPL-3.0`, `Apache-2.0`, `BSD-3-Clause`).
