@@ -1,0 +1,460 @@
+#!/usr/bin/env python3
+"""Stdio MCP Server (`live2d-pipeline`) for end-to-end automated Live2D model production.
+
+Exposes full workflow tools to Antigravity so the agent can run Phases 1-6 (including
+zero-GUI Auto_Vtb headless CLI export, Auto_Vtb GUI launch/open/export automation,
+standard psd2live MCP rig polish, Cubism 5 renaming/validation, and VTube Studio icon
+generation) directly via MCP tool calls.
+"""
+
+import json
+import os
+import os.path as osp
+import subprocess
+import sys
+import traceback
+
+SCRIPT_DIR = osp.dirname(osp.abspath(__file__))
+PYTHON_EXE = os.environ.get("LIVE2D_PYTHON") or sys.executable
+
+sys.path.insert(0, SCRIPT_DIR)
+import step4_auto_vtb_bridge as bridge
+
+
+TOOLS = [
+    {
+        "name": "pipeline_split_seethrough",
+        "description": (
+            "Phase 1: Split a front-facing anime character illustration into a layered 1280x1280 PSD "
+            "using see-through (LayerDiff3D + Marigold on CUDA GPU)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "image_path": {"type": "string", "description": "Absolute path to source illustration (PNG/JPG)."},
+                "out_dir": {"type": "string", "description": "Working output directory for extracted layers and PSD."},
+                "resolution": {"type": "integer", "default": 1280},
+                "steps": {"type": "integer", "default": 30},
+                "seed": {"type": "integer", "default": 42},
+                "no_lrsplit": {"type": "boolean", "default": False},
+            },
+            "required": ["image_path", "out_dir"],
+        },
+    },
+    {
+        "name": "pipeline_superres_3x",
+        "description": (
+            "Phase 2: GPU RealESRGAN_x4plus_anime_6B 3x super-resolution of every layer in a 1x PSD "
+            "(1280x1280 -> 3840x3840) with color locking and round-trip layer-name verification."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "input_psd": {"type": "string", "description": "Input 1x layered PSD path."},
+                "output_psd": {"type": "string", "description": "Output 3x HD layered PSD path."},
+                "scale": {"type": "integer", "enum": [2, 3, 4], "default": 3},
+                "export_layers_dir": {"type": "string", "default": ""},
+                "preview_png": {"type": "string", "default": ""},
+            },
+            "required": ["input_psd", "output_psd"],
+        },
+    },
+    {
+        "name": "auto_vtb_headless_export",
+        "description": (
+            "Zero-GUI official Auto_Vtb CLI mode: auto-rigs a 3x HD PSD and exports complete Cubism 5 "
+            "model files (.moc3, .cmo3, 4096x4096 texture_00.png, .model3.json, .physics3.json, "
+            "expressions & motions) without opening any GUI window."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "input_psd": {"type": "string", "description": "Absolute path to 3x HD PSD."},
+                "output_dir": {"type": "string", "description": "Destination directory for exported Cubism files."},
+                "atlas": {"type": "integer", "default": 4096},
+                "head_strength": {"type": "number", "default": 1.0},
+                "body_strength": {"type": "number", "default": 1.0},
+                "mesh_spacing": {"type": "integer"},
+                "no_cmo3": {"type": "boolean", "default": False},
+            },
+            "required": ["input_psd", "output_dir"],
+        },
+    },
+    {
+        "name": "auto_vtb_launch",
+        "description": (
+            "Launch Auto_Vtb.exe automatically if not already running and wait until its built-in "
+            "psd2live MCP server responds on http://127.0.0.1:23871/mcp."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "wait_timeout": {"type": "integer", "default": 45},
+            },
+        },
+    },
+    {
+        "name": "auto_vtb_open_psd",
+        "description": (
+            "Launch/focus Auto_Vtb GUI in the user's desktop session, open the specified PSD via "
+            "Ctrl+Shift+O, and wait until psd2live MCP reports loaded=true and busy=false."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "psd_path": {"type": "string", "description": "Absolute path to the 3x HD PSD to load."},
+                "wait_timeout": {"type": "integer", "default": 90},
+            },
+            "required": ["psd_path"],
+        },
+    },
+    {
+        "name": "auto_vtb_export_gui",
+        "description": (
+            "Focus the active Auto_Vtb GUI window, trigger Ctrl+Shift+G (Export To Directory) to save "
+            "the MCP-polished rig into output_dir, and wait until Cubism export completes."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "output_dir": {"type": "string", "description": "Target export folder path."},
+                "wait_timeout": {"type": "integer", "default": 120},
+            },
+            "required": ["output_dir"],
+        },
+    },
+    {
+        "name": "pipeline_rig_polish_standard",
+        "description": (
+            "Phase 4 standard rig polish via psd2live MCP: strict chest-only DeformBustChest isolation "
+            "(16x24 under DeformBodyZBreath), smooth monotonic DeformSkirtPhysics curve, delicate mouth "
+            "lip opacity, history checkpoints, and optional 1024x1024 transparent bust render."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "qa_dir": {"type": "string", "description": "Directory for QA outputs."},
+                "chest_box": {
+                    "type": "array",
+                    "items": {"type": "number"},
+                    "minItems": 4,
+                    "maxItems": 4,
+                    "description": "Optional [x0, y0, x1, y1] inner chest bounds on 3840x3840 canvas.",
+                },
+                "bust_amp_x": {"type": "number", "default": 11.0},
+                "bust_amp_y": {"type": "number", "default": 13.0},
+                "polish_bust": {"type": "boolean", "default": True},
+                "polish_skirt": {"type": "boolean", "default": True},
+                "polish_mouth_lips": {"type": "boolean", "default": True},
+                "render_bust_out": {"type": "string", "default": ""},
+            },
+            "required": ["qa_dir"],
+        },
+    },
+    {
+        "name": "pipeline_rename_validate",
+        "description": (
+            "Phase 5: Rename exported Cubism 5 model files & 4096 atlas directory cleanly to <name>.*, "
+            "rewrite all internal JSON references, and verify 0 leftover refs + valid 4096x4096 atlas."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "model_dir": {"type": "string", "description": "Directory containing exported *.model3.json."},
+                "name": {"type": "string", "description": "Clean ASCII model name (e.g. HoshimiAkino)."},
+            },
+            "required": ["model_dir", "name"],
+        },
+    },
+    {
+        "name": "pipeline_generate_vts_icon",
+        "description": (
+            "Phase 6: Generate a crisp 512x512 VTube Studio icon.png and rounded-square preview. "
+            "Provide either input_png (1024x1024 transparent bust render) or input_psd (auto-renders "
+            "bust headlessly from 3x HD PSD layers)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "input_png": {"type": "string", "default": "", "description": "Transparent bust render PNG."},
+                "input_psd": {"type": "string", "default": "", "description": "Optional 3x HD PSD if input_png omitted."},
+                "output_png": {"type": "string", "description": "Destination icon.png path inside model folder."},
+                "style": {
+                    "type": "string",
+                    "enum": ["sky-tech", "soft-warm", "clean-mint", "clean-white"],
+                    "default": "soft-warm",
+                },
+                "size": {"type": "integer", "default": 512},
+                "shift_y": {"type": "integer", "default": 14},
+                "preview_png": {"type": "string", "default": ""},
+            },
+            "required": ["output_png"],
+        },
+    },
+    {
+        "name": "auto_vtb_save_project_gui",
+        "description": (
+            "Focus the active Auto_Vtb GUI window and trigger Ctrl+Shift+S (Save Project As) to "
+            "persist the editable portable .psd2live workspace archive."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project_file": {"type": "string", "description": "Destination .psd2live file path."},
+                "wait_timeout": {"type": "integer", "default": 90},
+            },
+            "required": ["project_file"],
+        },
+    },
+    {
+        "name": "pipeline_archive_project",
+        "description": (
+            "Phase 7 (Mandatory): Preserve all editable project files for future modification inside "
+            "<CHAR_DIR>\\project\\ (<ModelName>_3x_HD.psd, <ModelName>.cmo3, <ModelName>.psd2live.json, "
+            "optional <ModelName>.psd2live, repaired 3x PNG layers, and Phase 3 repair script)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project_dir": {"type": "string", "description": "Destination project archive directory (e.g. <CHAR_DIR>\\project)."},
+                "model_name": {"type": "string", "description": "Clean ASCII model name."},
+                "hd_psd": {"type": "string", "description": "Path to verified repaired 3x HD PSD."},
+                "model_dir": {"type": "string", "description": "Exported Cubism model directory containing .cmo3 and .psd2live.json."},
+                "layers_dir": {"type": "string", "default": "", "description": "Optional repaired 3x PNG layers directory."},
+                "repair_script": {"type": "string", "default": "", "description": "Optional Phase 3 repair Python script path."},
+                "psd2live_file": {"type": "string", "default": "", "description": "Optional Auto_Vtb portable .psd2live file."},
+            },
+            "required": ["project_dir", "model_name", "hd_psd", "model_dir"],
+        },
+    },
+]
+
+
+def _run_script(script_name: str, args: list[str], timeout: int = 900) -> dict:
+    script_path = osp.join(SCRIPT_DIR, script_name)
+    cmd = [PYTHON_EXE, script_path] + args
+    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+    return {
+        "ok": proc.returncode == 0,
+        "returncode": proc.returncode,
+        "stdout": proc.stdout[-4000:] if proc.stdout else "",
+        "stderr": proc.stderr[-2000:] if proc.stderr else "",
+    }
+
+
+def dispatch_tool(name: str, arguments: dict) -> dict:
+    args = arguments or {}
+
+    if name == "pipeline_split_seethrough":
+        cli = [
+            "--image", args["image_path"],
+            "--out-dir", args["out_dir"],
+            "--resolution", str(args.get("resolution", 1280)),
+            "--steps", str(args.get("steps", 30)),
+            "--seed", str(args.get("seed", 42)),
+        ]
+        if args.get("no_lrsplit"):
+            cli.append("--no-lrsplit")
+        res = _run_script("step1_seethrough_split.py", cli, timeout=1200)
+        srcname = osp.basename(osp.splitext(args["image_path"])[0])
+        for cand in (f"{srcname}_lrsplit.psd", f"{srcname}.psd"):
+            p = osp.join(osp.abspath(args["out_dir"]), cand)
+            if osp.isfile(p):
+                res["psd_path"] = p
+                break
+        return res
+
+    if name == "pipeline_superres_3x":
+        cli = [
+            "--input-psd", args["input_psd"],
+            "--output-psd", args["output_psd"],
+            "--scale", str(args.get("scale", 3)),
+        ]
+        if args.get("export_layers_dir"):
+            cli += ["--export-layers-dir", args["export_layers_dir"]]
+        if args.get("preview_png"):
+            cli += ["--preview-png", args["preview_png"]]
+        return _run_script("step2_psd_superres_3x.py", cli, timeout=600)
+
+    if name == "auto_vtb_headless_export":
+        return bridge.run_headless_export(
+            input_psd=args["input_psd"],
+            output_dir=args["output_dir"],
+            atlas=int(args.get("atlas", 4096)),
+            head_strength=float(args.get("head_strength", 1.0)),
+            body_strength=float(args.get("body_strength", 1.0)),
+            mesh_spacing=args.get("mesh_spacing"),
+            no_cmo3=bool(args.get("no_cmo3", False)),
+        )
+
+    if name == "auto_vtb_launch":
+        return bridge.launch_auto_vtb(wait_timeout=int(args.get("wait_timeout", 45)))
+
+    if name == "auto_vtb_open_psd":
+        return bridge.open_psd_in_gui(
+            psd_path=args["psd_path"],
+            wait_timeout=int(args.get("wait_timeout", 90)),
+        )
+
+    if name == "auto_vtb_export_gui":
+        return bridge.export_model_in_gui(
+            output_dir=args["output_dir"],
+            wait_timeout=int(args.get("wait_timeout", 120)),
+        )
+
+    if name == "pipeline_rig_polish_standard":
+        return bridge.run_standard_rig_polish(
+            qa_out_dir=args["qa_dir"],
+            chest_box=args.get("chest_box"),
+            bust_amp_x=float(args.get("bust_amp_x", 11.0)),
+            bust_amp_y=float(args.get("bust_amp_y", 13.0)),
+            polish_bust=bool(args.get("polish_bust", True)),
+            polish_skirt=bool(args.get("polish_skirt", True)),
+            polish_mouth_lips=bool(args.get("polish_mouth_lips", True)),
+            render_bust_out=args.get("render_bust_out", ""),
+        )
+
+    if name == "pipeline_rename_validate":
+        return _run_script(
+            "step5_rename_cubism_model.py",
+            ["--model-dir", args["model_dir"], "--name", args["name"]],
+            timeout=120,
+        )
+
+    if name == "pipeline_generate_vts_icon":
+        input_png = args.get("input_png", "")
+        if not input_png:
+            input_psd = args.get("input_psd", "")
+            if not input_psd:
+                raise ValueError("Provide either input_png or input_psd.")
+            tmp_bust = osp.join(osp.dirname(osp.abspath(args["output_png"])), "_bust_1024_tmp.png")
+            bridge.render_bust_from_psd(input_psd, tmp_bust, size=1024)
+            input_png = tmp_bust
+        cli = [
+            "--input-png", input_png,
+            "--output-png", args["output_png"],
+            "--size", str(args.get("size", 512)),
+            "--style", args.get("style", "soft-warm"),
+            "--shift-y", str(args.get("shift_y", 14)),
+        ]
+        if args.get("preview_png"):
+            cli += ["--preview-png", args["preview_png"]]
+        res = _run_script("step6_generate_vts_icon.py", cli, timeout=120)
+        if not args.get("input_png") and osp.isfile(input_png):
+            try:
+                os.remove(input_png)
+            except OSError:
+                pass
+        return res
+
+    if name == "auto_vtb_save_project_gui":
+        return bridge.save_project_in_gui(
+            project_file=args["project_file"],
+            wait_timeout=int(args.get("wait_timeout", 90)),
+        )
+
+    if name == "pipeline_archive_project":
+        return bridge.archive_project_files(
+            project_dir=args["project_dir"],
+            model_name=args["model_name"],
+            hd_psd=args["hd_psd"],
+            model_dir=args["model_dir"],
+            layers_dir=args.get("layers_dir", ""),
+            repair_script=args.get("repair_script", ""),
+            psd2live_file=args.get("psd2live_file", ""),
+        )
+
+    raise ValueError(f"Unknown tool: {name}")
+
+
+def send_json(obj: dict):
+    line = json.dumps(obj, ensure_ascii=False)
+    sys.stdout.write(line + "\n")
+    sys.stdout.flush()
+
+
+def handle_message(msg: dict):
+    method = msg.get("method")
+    req_id = msg.get("id")
+
+    # Notifications have no id -> do not send a response
+    if req_id is None:
+        return
+
+    try:
+        if method == "initialize":
+            proto = msg.get("params", {}).get("protocolVersion", "2024-11-05")
+            send_json({
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {
+                    "protocolVersion": proto,
+                    "capabilities": {"tools": {"listChanged": False}},
+                    "serverInfo": {"name": "live2d-pipeline", "version": "1.0.0"},
+                    "instructions": (
+                        "End-to-end Live2D Cubism 5 production pipeline MCP server. "
+                        "Use auto_vtb_headless_export for zero-GUI unattended builds, or "
+                        "auto_vtb_open_psd + psd2live MCP + pipeline_rig_polish_standard + "
+                        "auto_vtb_export_gui for studio-grade custom rig polishing."
+                    ),
+                },
+            })
+        elif method == "ping":
+            send_json({"jsonrpc": "2.0", "id": req_id, "result": {}})
+        elif method == "tools/list":
+            send_json({"jsonrpc": "2.0", "id": req_id, "result": {"tools": TOOLS}})
+        elif method == "tools/call":
+            params = msg.get("params", {})
+            tname = params.get("name", "")
+            targs = params.get("arguments", {})
+            result = dispatch_tool(tname, targs)
+            is_err = isinstance(result, dict) and result.get("ok") is False
+            send_json({
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {
+                    "content": [{"type": "text", "text": json.dumps(result, indent=2, ensure_ascii=False)}],
+                    "isError": is_err,
+                },
+            })
+        else:
+            send_json({
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "error": {"code": -32601, "message": f"Method not found: {method}"},
+            })
+    except Exception as e:
+        send_json({
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "result": {
+                "content": [{
+                    "type": "text",
+                    "text": json.dumps({"ok": False, "error": str(e), "traceback": traceback.format_exc()[-1500:]}, ensure_ascii=False),
+                }],
+                "isError": True,
+            },
+        })
+
+
+def main():
+    if hasattr(sys.stdin, "reconfigure"):
+        sys.stdin.reconfigure(encoding="utf-8", errors="replace")
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+    for raw in sys.stdin:
+        raw = raw.strip()
+        if not raw:
+            continue
+        try:
+            msg = json.loads(raw)
+        except json.JSONDecodeError as e:
+            sys.stderr.write(f"[live2d-pipeline] invalid json: {e}\n")
+            sys.stderr.flush()
+            continue
+        handle_message(msg)
+
+
+if __name__ == "__main__":
+    main()

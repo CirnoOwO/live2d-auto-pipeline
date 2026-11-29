@@ -1,0 +1,20 @@
+{
+  "mcpServers": {
+    "psd2live": {
+      "url": "http://127.0.0.1:23871/mcp",
+      "headers": {
+        "Authorization": "Bearer <YOUR_AUTO_VTB_MCP_TOKEN>"
+      }
+    },
+    "live2d-pipeline": {
+      "command": "<PATH_TO_SEETHROUGH_VENV>/Scripts/python.exe",
+      "args": [
+        "<PATH_TO_THIS_REPO>/scripts/live2d_pipeline_mcp.py"
+      ],
+      "env": {
+        "SEETHROUGH_DIR": "<PATH_TO_SEETHROUGH_REPO>",
+        "AUTO_VTB_DIR": "<PATH_TO_AUTO_VTB_DIR>"
+      }
+    }
+  }
+}

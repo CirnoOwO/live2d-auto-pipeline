@@ -1,0 +1,21 @@
+# Python caches & virtualenvs
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Third-party model weights (auto-downloaded or placed manually per README)
+resources/*.pth
+resources/*.ckpt
+resources/*.safetensors
+resources/*.onnx
+
+# Generated working files & model exports
+*.psd
+*.psd2live
+*.moc3
+*.cmo3
+*.log
+.DS_Store
+Thumbs.db
