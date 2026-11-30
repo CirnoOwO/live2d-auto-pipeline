@@ -15,9 +15,10 @@ import sys
 import traceback
 
 SCRIPT_DIR = osp.dirname(osp.abspath(__file__))
-PYTHON_EXE = os.environ.get("LIVE2D_PYTHON") or sys.executable
-
 sys.path.insert(0, SCRIPT_DIR)
+import workspace_discovery as wdisc
+PYTHON_EXE = wdisc.discover_python_exe()
+
 import step4_auto_vtb_bridge as bridge
 
 
@@ -76,6 +77,7 @@ TOOLS = [
                 "body_strength": {"type": "number", "default": 1.0},
                 "mesh_spacing": {"type": "integer"},
                 "no_cmo3": {"type": "boolean", "default": False},
+                "project_dir": {"type": "string", "default": "", "description": "Optional <CHAR_DIR>\\project folder for E:-drive Auto_Vtb temp isolation."},
             },
             "required": ["input_psd", "output_dir"],
         },
@@ -83,26 +85,66 @@ TOOLS = [
     {
         "name": "auto_vtb_launch",
         "description": (
-            "Launch Auto_Vtb.exe automatically if not already running and wait until its built-in "
-            "psd2live MCP server responds on http://127.0.0.1:23871/mcp."
+            "Launch Auto_Vtb.exe with TMP/TEMP redirected into <CHAR_DIR>\\project\\.auto_vtb_tmp "
+            "(never touching C:\\Users\\...\\Temp), optionally clean stale psd2live-* temp dirs, "
+            "and wait until its built-in psd2live MCP server responds on http://127.0.0.1:23871/mcp."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "wait_timeout": {"type": "integer", "default": 45},
+                "project_dir": {"type": "string", "default": "", "description": "Model project folder (<CHAR_DIR> or <CHAR_DIR>\\project) to host .auto_vtb_tmp on E:."},
+                "clean_stale_tmp": {"type": "boolean", "default": True},
+                "restart_if_running": {"type": "boolean", "default": False, "description": "Set true to restart Auto_Vtb cleanly when switching to a new model's project_dir."},
             },
+        },
+    },
+    {
+        "name": "project_open",
+        "description": (
+            "Open either a portable `.psd2live` project (Ctrl+O) or a 3x HD `.psd` (Ctrl+Shift+O) in Auto_Vtb GUI "
+            "via Windows UI Automation (#32770 ValuePattern/InvokePattern), enforcing E:-drive per-model temp isolation "
+            "and `<CHAR_DIR>\\project\\` PSD staging, then wait until loaded=true and busy=false."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "file_path": {"type": "string", "description": "Absolute path to a `.psd2live` project or `.psd` file."},
+                "project_dir": {"type": "string", "default": "", "description": "Optional <CHAR_DIR> or <CHAR_DIR>\\project subfolder."},
+                "restart_if_running": {"type": "boolean", "default": False},
+                "wait_timeout": {"type": "integer", "default": 90},
+            },
+            "required": ["file_path"],
+        },
+    },
+    {
+        "name": "project_export",
+        "description": (
+            "Export the active Auto_Vtb rig to `output_dir` via Windows UI Automation (Ctrl+Shift+G -> Folder dialog "
+            "ValuePattern/InvokePattern) and wait until Cubism `.moc3` + `.model3.json` finish writing."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "output_dir": {"type": "string", "description": "Target export folder path."},
+                "wait_timeout": {"type": "integer", "default": 120},
+            },
+            "required": ["output_dir"],
         },
     },
     {
         "name": "auto_vtb_open_psd",
         "description": (
-            "Launch/focus Auto_Vtb GUI in the user's desktop session, open the specified PSD via "
-            "Ctrl+Shift+O, and wait until psd2live MCP reports loaded=true and busy=false."
+            "Stage the 3x HD PSD into <CHAR_DIR>\\project\\ (so Auto_Vtb's 'PSD 同目录' save always lands "
+            "inside the model's project subfolder, never C:), launch/focus Auto_Vtb with E:-drive temp "
+            "isolation, open the PSD via Ctrl+Shift+O, and wait until loaded=true and busy=false."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "psd_path": {"type": "string", "description": "Absolute path to the 3x HD PSD to load."},
+                "project_dir": {"type": "string", "default": "", "description": "Optional <CHAR_DIR> or <CHAR_DIR>\\project subfolder."},
+                "restart_if_running": {"type": "boolean", "default": False},
                 "wait_timeout": {"type": "integer", "default": 90},
             },
             "required": ["psd_path"],
@@ -195,15 +237,138 @@ TOOLS = [
         "name": "auto_vtb_save_project_gui",
         "description": (
             "Focus the active Auto_Vtb GUI window and trigger Ctrl+Shift+S (Save Project As) to "
-            "persist the editable portable .psd2live workspace archive."
+            "persist the editable portable .psd2live workspace archive inside <CHAR_DIR>\\project\\."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
-                "project_file": {"type": "string", "description": "Destination .psd2live file path."},
+                "project_file": {"type": "string", "default": "", "description": "Destination .psd2live file path (optional if project_dir + model_name are set)."},
+                "project_dir": {"type": "string", "default": "", "description": "Model project folder (<CHAR_DIR> or <CHAR_DIR>\\project)."},
+                "model_name": {"type": "string", "default": "", "description": "Clean model name (creates <project_dir>\\<model_name>.psd2live)."},
                 "wait_timeout": {"type": "integer", "default": 90},
             },
-            "required": ["project_file"],
+        },
+    },
+    {
+        "name": "pipeline_discover_environment",
+        "description": (
+            "Auto-discover the current user's Auto_Vtb install directory, see-through repo, CUDA Python venv, "
+            "Live2D project root folder, and VTube Studio Live2DModels directory (zero hardcoded paths)."
+        ),
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "pipeline_cleanup_auto_vtb_temp",
+        "description": (
+            "Safely remove stale multi-GB psd2live-* unpack/staging folders from system %TEMP% on C: "
+            "and per-model <CHAR_DIR>\\project\\.auto_vtb_tmp folders (preserves active session if running)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project_dirs": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "default": [],
+                    "description": "Optional list of model project folders to scan.",
+                },
+                "include_system_temp": {"type": "boolean", "default": True},
+            },
+        },
+    },
+    {
+        "name": "pipeline_detect_rig_risks",
+        "description": (
+            "Phase 3B (Mode B): Automatically inspect a repaired 3x HD PSD (or layers_dir) to detect "
+            "interference-risk parts (wide hat, cape/cloak, puffy sleeves/ruffled cuffs, rigid side props, "
+            "outer coats/badges) and output a structured rig_risk_profile.json that toggles Mode B fixes "
+            "strictly on demand."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "psd_path": {"type": "string", "default": "", "description": "Path to repaired 3x HD PSD."},
+                "layers_dir": {"type": "string", "default": "", "description": "Alternative: layers_3x_repaired directory."},
+                "out_json": {"type": "string", "default": "", "description": "Output path for rig_risk_profile.json."},
+            },
+        },
+    },
+    {
+        "name": "pipeline_prep_arm_hand_assets",
+        "description": (
+            "Phase 4A (Mode B): Generalized arm segmentation (prep-arms: shoulder bulb, circular elbow gusset, "
+            "conditional split cuff sandwich) or 3-view hand builder (prep-hands: Palm/Side/Back 6-part crops)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["prep-arms", "prep-hands"]},
+                "out_dir": {"type": "string", "description": "Output directory for generated arm/hand PNGs and metadata JSON."},
+                "risk_profile": {"type": "string", "default": "", "description": "Optional rig_risk_profile.json (for prep-arms)."},
+                "arm_r": {"type": "string", "default": ""},
+                "arm_l": {"type": "string", "default": ""},
+                "bbox_r": {"type": "string", "default": "", "description": "x0,y0,x1,y1 for right arm."},
+                "bbox_l": {"type": "string", "default": "", "description": "x0,y0,x1,y1 for left arm."},
+                "joints_r": {"type": "string", "default": ""},
+                "joints_l": {"type": "string", "default": ""},
+                "palm_src": {"type": "string", "default": "", "description": "Upright open palm image (for prep-hands)."},
+                "dorsal_src": {"type": "string", "default": "", "description": "Optional upright dorsal hand image."},
+                "arm_meta": {"type": "string", "default": "", "description": "arm_joints_meta.json path (for prep-hands)."},
+                "scale": {"type": "number", "default": 0.34},
+            },
+            "required": ["action", "out_dir"],
+        },
+    },
+    {
+        "name": "pipeline_rig_articulated_arms",
+        "description": (
+            "Phase 4B (Mode B): Build full articulated arm + elbow joint node + independent shrug + "
+            "2-bone IK elbow-wrist coupling + SIGNAL-LOST Found gate + 3-view 10-finger rig in Auto_Vtb, "
+            "driven by rig_risk_profile.json so cape/cloak/hat/cuff fixes run ONLY when detected."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "arm_meta": {"type": "string", "description": "Path to arm_joints_meta.json."},
+                "hand_meta": {"type": "string", "description": "Path to hand_3view_meta.json."},
+                "risk_profile": {"type": "string", "default": "", "description": "Optional rig_risk_profile.json from pipeline_detect_rig_risks."},
+                "topwear_layer": {"type": "string", "default": "topwear", "description": "Fallback source name of front topwear layer."},
+                "checkout_node": {"type": "string", "default": "", "description": "Optional Auto_Vtb history node ID to roll back to first."},
+            },
+            "required": ["arm_meta", "hand_meta"],
+        },
+    },
+    {
+        "name": "pipeline_inject_vts_hand_tracking",
+        "description": (
+            "Inject calibrated VTube Studio hand/arm/elbow/shrug/found-gate/10-finger tracking into a model's .vtube.json "
+            "(supports vts-webcam primary profile with optional live calibration JSON, or mph-android companion profile)."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "model_dir": {"type": "string", "description": "Exported Live2D model directory containing *.vtube.json."},
+                "profile": {"type": "string", "enum": ["vts-webcam", "mph-android"], "default": "vts-webcam"},
+                "calibration_json": {"type": "string", "default": "", "description": "Optional vts_calibration.json from pipeline_vts_live_calibrate."},
+                "output_path": {"type": "string", "default": "", "description": "Optional alternate output path (keeps main .vtube.json untouched)."},
+            },
+            "required": ["model_dir"],
+        },
+    },
+    {
+        "name": "pipeline_vts_live_calibrate",
+        "description": (
+            "Phase 7B (Optional Mode B): Record live VTube Studio webcam HandLeft/HandRight telemetry via "
+            "VTS Public API (ws://127.0.0.1:8001) to auto-compute L/R height compensation and Palm/Back AngleX bounds."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "out_json": {"type": "string", "description": "Destination vts_calibration.json path."},
+                "duration": {"type": "number", "default": 12.0},
+                "port": {"type": "integer", "default": 8001},
+            },
+            "required": ["out_json"],
         },
     },
     {
@@ -285,15 +450,46 @@ def dispatch_tool(name: str, arguments: dict) -> dict:
             body_strength=float(args.get("body_strength", 1.0)),
             mesh_spacing=args.get("mesh_spacing"),
             no_cmo3=bool(args.get("no_cmo3", False)),
+            project_dir=args.get("project_dir", ""),
         )
 
     if name == "auto_vtb_launch":
-        return bridge.launch_auto_vtb(wait_timeout=int(args.get("wait_timeout", 45)))
+        return bridge.launch_auto_vtb(
+            wait_timeout=int(args.get("wait_timeout", 45)),
+            project_dir=args.get("project_dir", ""),
+            clean_stale_tmp=bool(args.get("clean_stale_tmp", True)),
+            restart_if_running=bool(args.get("restart_if_running", False)),
+        )
+
+    if name == "project_open":
+        return bridge.open_project_in_gui(
+            file_path=args["file_path"],
+            wait_timeout=int(args.get("wait_timeout", 90)),
+            project_dir=args.get("project_dir", ""),
+            restart_if_running=bool(args.get("restart_if_running", False)),
+        )
+
+    if name == "project_export":
+        return bridge.export_model_in_gui(
+            output_dir=args["output_dir"],
+            wait_timeout=int(args.get("wait_timeout", 120)),
+        )
 
     if name == "auto_vtb_open_psd":
         return bridge.open_psd_in_gui(
             psd_path=args["psd_path"],
             wait_timeout=int(args.get("wait_timeout", 90)),
+            project_dir=args.get("project_dir", ""),
+            restart_if_running=bool(args.get("restart_if_running", False)),
+        )
+
+    if name == "pipeline_discover_environment":
+        return wdisc.discover_environment()
+
+    if name == "pipeline_cleanup_auto_vtb_temp":
+        return bridge.cleanup_auto_vtb_temp(
+            project_dirs=args.get("project_dirs") or [],
+            include_system_temp=bool(args.get("include_system_temp", True)),
         )
 
     if name == "auto_vtb_export_gui":
@@ -313,6 +509,73 @@ def dispatch_tool(name: str, arguments: dict) -> dict:
             polish_mouth_lips=bool(args.get("polish_mouth_lips", True)),
             render_bust_out=args.get("render_bust_out", ""),
         )
+
+    if name == "pipeline_detect_rig_risks":
+        cli = []
+        if args.get("psd_path"):
+            cli += ["--psd", args["psd_path"]]
+        if args.get("layers_dir"):
+            cli += ["--layers-dir", args["layers_dir"]]
+        if args.get("out_json"):
+            cli += ["--out", args["out_json"]]
+        return _run_script("step3b_detect_rig_risks.py", cli, timeout=180)
+
+    if name == "pipeline_prep_arm_hand_assets":
+        act = args["action"]
+        if act == "prep-arms":
+            cli = [
+                "prep-arms",
+                "--arm-r", args["arm_r"],
+                "--arm-l", args["arm_l"],
+                "--bbox-r", args["bbox_r"],
+                "--bbox-l", args["bbox_l"],
+                "--out-dir", args["out_dir"],
+            ]
+            if args.get("risk_profile"):
+                cli += ["--risk-profile", args["risk_profile"]]
+            if args.get("joints_r"):
+                cli += ["--joints-r", args["joints_r"]]
+            if args.get("joints_l"):
+                cli += ["--joints-l", args["joints_l"]]
+        else:
+            cli = [
+                "prep-hands",
+                "--palm-src", args["palm_src"],
+                "--arm-meta", args["arm_meta"],
+                "--out-dir", args["out_dir"],
+                "--scale", str(args.get("scale", 0.34)),
+            ]
+            if args.get("dorsal_src"):
+                cli += ["--dorsal-src", args["dorsal_src"]]
+        return _run_script("step4a_prep_arm_hand_assets.py", cli, timeout=180)
+
+    if name == "pipeline_rig_articulated_arms":
+        cli = [
+            "--arm-meta", args["arm_meta"],
+            "--hand-meta", args["hand_meta"],
+            "--topwear-layer", args.get("topwear_layer", "topwear"),
+        ]
+        if args.get("risk_profile"):
+            cli += ["--risk-profile", args["risk_profile"]]
+        if args.get("checkout_node"):
+            cli += ["--checkout-node", args["checkout_node"]]
+        return _run_script("step4b_articulated_arms_hands.py", cli, timeout=600)
+
+    if name == "pipeline_inject_vts_hand_tracking":
+        cli = [args["model_dir"], "--profile", args.get("profile", "vts-webcam")]
+        if args.get("calibration_json"):
+            cli += ["--calibration", args["calibration_json"]]
+        if args.get("output_path"):
+            cli += ["--output", args["output_path"]]
+        return _run_script("step7_vts_hand_tracking.py", cli, timeout=60)
+
+    if name == "pipeline_vts_live_calibrate":
+        cli = [
+            "--out", args["out_json"],
+            "--duration", str(args.get("duration", 12.0)),
+            "--port", str(args.get("port", 8001)),
+        ]
+        return _run_script("step7b_vts_live_calibrate.py", cli, timeout=120)
 
     if name == "pipeline_rename_validate":
         return _run_script(
@@ -349,8 +612,10 @@ def dispatch_tool(name: str, arguments: dict) -> dict:
 
     if name == "auto_vtb_save_project_gui":
         return bridge.save_project_in_gui(
-            project_file=args["project_file"],
+            project_file=args.get("project_file", ""),
             wait_timeout=int(args.get("wait_timeout", 90)),
+            project_dir=args.get("project_dir", ""),
+            model_name=args.get("model_name", ""),
         )
 
     if name == "pipeline_archive_project":
@@ -390,12 +655,13 @@ def handle_message(msg: dict):
                 "result": {
                     "protocolVersion": proto,
                     "capabilities": {"tools": {"listChanged": False}},
-                    "serverInfo": {"name": "live2d-pipeline", "version": "1.0.0"},
+                    "serverInfo": {"name": "live2d-pipeline", "version": "2.0.0"},
                     "instructions": (
-                        "End-to-end Live2D Cubism 5 production pipeline MCP server. "
-                        "Use auto_vtb_headless_export for zero-GUI unattended builds, or "
-                        "auto_vtb_open_psd + psd2live MCP + pipeline_rig_polish_standard + "
-                        "auto_vtb_export_gui for studio-grade custom rig polishing."
+                        "End-to-end 3-mode Live2D Cubism 5 production pipeline MCP server. "
+                        "Mode A: Classic face/body/physics rig (headless CLI or studio MCP polish, no arm/hand rig). "
+                        "Mode B: Full articulated arms, elbow node, shrug, 2-bone IK, SIGNAL-LOST gate, 3-view 10-finger "
+                        "tracking with automatic interference-risk detection (pipeline_detect_rig_risks -> conditional fixes). "
+                        "Mode C: Pre-processing only (split -> 3x SR -> QA/repair) then launch/open Auto_Vtb GUI for manual rigging."
                     ),
                 },
             })

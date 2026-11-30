@@ -1,228 +1,176 @@
 ---
 name: live2d-auto-pipeline
 description: >-
-  End-to-end automated pipeline for turning a single front-facing anime character
-  illustration into a production-ready 3x HD Live2D Cubism 5 model for VTube Studio.
-  Covers see-through layer splitting, immediate GPU RealESRGAN 3x super-resolution
-  with color locking, HD layer QA/repair, zero-GUI Auto_Vtb headless CLI export OR
-  automated Auto_Vtb GUI + psd2live MCP rigging polish (via the companion
-  live2d-pipeline MCP server), Cubism export renaming/validation, and 512x512
-  VTube Studio icon generation. Use whenever the user asks to create, split,
-  upscale, rig, fix, or package a Live2D VTuber model from an illustration or PSD.
+  End-to-end 3-mode Live2D Cubism 5 production pipeline turning a single front-facing anime
+  illustration into a 3x HD (3840x3840 / 4096x4096 atlas) VTube Studio model.
+  Mode A (Lightweight / Recommended Stable): Classic face/body/physics rig (no articulated arm/hand rig;
+  fast headless CLI or standard MCP polish with low runtime and token cost).
+  Mode B (Experimental / Lab): Full articulated arms, elbow joint node, independent shrug,
+  SIGNAL-LOST Found gate, 3-view 10-finger hand tracking, and automatic interference-risk detection
+  (stability is not guaranteed; substantially higher wall-clock time and token usage than Mode A).
+  Mode C: Pre-processing only (see-through split -> GPU 3x SR -> 3x QA/repair -> auto-launch Auto_Vtb GUI
+  and load 3x HD PSD for user manual rigging). Use whenever the user asks to split, upscale, rig,
+  fix, calibrate, or package a Live2D VTuber model from an illustration or PSD.
 ---
 
-# Live2D End-to-End Automated Pipeline (Single Image -> 3× HD VTube Studio Model)
+# Live2D Auto Pipeline v2.0 (3-Mode Architecture)
 
-This skill orchestrates the full workflow from a single character illustration to a verified, high-resolution (`3840×3840` / `4096×4096` atlas) Live2D Cubism 5 model ready for **VTube Studio**, with **two zero-manual-click execution modes**.
+This skill orchestrates the complete workflow from a single front-facing anime illustration to a verified, `3840×3840` (`4096×4096` atlas) **Live2D Cubism 5** model ready for **VTube Studio**, structured into **three explicit execution modes**.
 
-> **Key Architectural Principle**: Always run **3× Super-Resolution immediately after `see-through` layer splitting** (Phase 2), BEFORE artwork touch-ups (Phase 3) and BEFORE Auto_Vtb rigging/export (Phase 4). Doing SR upfront eliminates duplicate rigging work and lets Auto_Vtb build crisp high-res meshes on the first pass.
+> **First-Step Routing Rule**: Before starting a new character pipeline, confirm (or route from user intent) which mode to run: **Mode A (Lightweight / Stable — recommended default)**, **Mode B (Experimental / Lab — stability not guaranteed, much higher runtime & token consumption than Mode A)**, or **Mode C (Pre-Process & GUI Handoff)**. Always inform the user of Mode B's experimental status and higher time/token cost before starting Mode B.
+> **Core Pre-Processing Principle**: Always run **3× GPU Super-Resolution immediately after `see-through` layer splitting** (Phase 2), BEFORE artwork repairs (Phase 3) and BEFORE Auto_Vtb rigging (Phase 4).
+> **Unified Install-Root Storage & Zero-`C:` Rule (Mandatory)**:
+> - All runtime state, PSD2Live workspaces, caches, and auth tokens MUST live inside the user's Live2D install/project root (`<WORKSPACE_ROOT>`, auto-discovered via `workspace_discovery.py` or `LIVE2D_WORKSPACE`), NEVER under `C:\Users\<User>\AppData\Local`:
+>   - **`<WORKSPACE_ROOT>\PSD2Live\agent-workspaces\`**: Auto_Vtb / PSD2Live persistent agent history store (pinned via `-Dpsd2live.agent.store=$APPDIR\..\..\PSD2Live\agent-workspaces` in `Auto_Vtb.cfg`, automatically ensured by `step4_auto_vtb_bridge.py`).
+>   - **`<WORKSPACE_ROOT>\PSD2Live\tmp\`** & **`<CHAR_DIR>\project\.auto_vtb_tmp\`**: Auto_Vtb temp staging (`-Djava.io.tmpdir` + `TMP`/`TEMP`), automatically cleaned of stale `psd2live-*` dirs.
+>   - **`<WORKSPACE_ROOT>\PSD2Live\vts_auth_token.txt`**: VTS Public API calibration token (`step7b_vts_live_calibrate.py`).
+>   - **`<SEETHROUGH_DIR>\models\.cache\`**: Default `HF_HOME` / `TORCH_HOME` cache for `see-through`.
+> - Always stage the working 3× HD PSD inside **`<CHAR_DIR>\project\<ModelName>_3x_HD.psd`** BEFORE opening it in Auto_Vtb, so even Auto_Vtb's `"PSD 同目录"` option ALWAYS saves `<ModelName>.psd2live` inside `<CHAR_DIR>\project\`.
+
+---
+
+## Execution Modes (Mode A / Mode B / Mode C)
+
+| Mode | Tier & Stability | Scope | Arm / Shoulder / 10-Finger Rig? | Auto_Vtb GUI Handling | Best For |
+| :--- | :--- | :--- | :---: | :--- | :--- |
+| **Mode A — Lightweight Classic** | **Lightweight / Stable (Recommended)** — fast, low runtime & low token cost | Phases 1 → 2 → 3 → 4A → 5 → 6 → 7 | **No** (face, eyes, mouth, head/body XYZ, hair/bust/skirt physics only) | Zero-GUI headless CLI (`auto_vtb_headless_export`), OR optional GUI + `psd2live` MCP for standard face/bust/skirt polish | Daily reliable production models with fast turnaround and minimal token usage |
+| **Mode B — Experimental Articulated Hands (Lab)** | **Experimental / Lab** — stability **not guaranteed**; significantly **higher runtime & token consumption** than Mode A | Phases 1 → 2 → 3 → **3B (Risk Scan)** → **4A/4B (Arm+Hand Rig)** → 5 → 6 → 7 → **VTS Hand Injection** | **Yes** (`ParamHandL/RFound`, `ParamShoulderL/RUp`, `ParamArmL/RShoulder`, `ParamArmL/RElbow` + elbow node, `PalmFlip`-aware wrist, 3-view 10 fingers) | Auto_Vtb GUI + `psd2live` MCP (with `Ctrl+S` / `Ctrl+Shift+G` fallback for large 70+ layer models) | Exploratory webcam / MediaPipe hand-tracking experiments when user explicitly accepts higher cost & manual visual QA |
+| **Mode C — Pre-Process & GUI Handoff** | **Pre-Process Only** | Phases 1 → 2 → 3 → **GUI Handoff** *(Phases 5/6/7 available on demand after manual export)* | User's choice inside Auto_Vtb GUI | Automatically launches Auto_Vtb and loads the repaired 3× HD PSD (`auto_vtb_open_psd`); if desktop focus is restricted, prompts the user to press **`Ctrl+O`** | Users who want crisp 3× repaired PSDs delivered straight into Auto_Vtb GUI for custom manual rigging |
 
 ---
 
 ## Environment, MCP Servers & Prerequisites
 
-- **Python Runtime (CUDA GPU)**: `E:\live2d\see-through\.venv\Scripts\python.exe` (PyTorch CUDA, PIL, OpenCV, `psd_tools`).
-- **Java 21 Runtime**: `java` in PATH (used by Auto_Vtb headless CLI mode).
-- **see-through Repo & Local Models**: `E:\live2d\see-through\`
-  - `models\seethroughv0.0.2_layerdiff3d`
-  - `models\seethroughv0.0.1_marigold`
-- **RealESRGAN Anime Weights**: [RealESRGAN_x4plus_anime_6B.pth](./resources/RealESRGAN_x4plus_anime_6B.pth)
-- **Auto_Vtb (2.4 beta)**: `E:\live2d\Auto_Vtb_2.4_beta\Auto_Vtb.exe` (`app\Auto_Vtb-0.6.0-*.jar`, tested on [Auto_Vtb_beta 2.4 beta](https://github.com/lTwTlol/Auto_Vtb_beta))
+- **Python Runtime (CUDA GPU)**: `E:\live2d\see-through\.venv\Scripts\python.exe` (`torch` CUDA, `PIL`, `cv2`, `numpy`, `scipy`, `psd_tools`).
+- **Environment Auto-Discovery (Portable Across Users)**: Call `live2d-pipeline.pipeline_discover_environment` (or `scripts/workspace_discovery.py`) to auto-locate the current user's `Auto_Vtb` install folder, `see-through` repo + CUDA Python venv, Live2D `Project` root, and Steam VTube Studio `Live2DModels` folder (env overrides: `AUTO_VTB_DIR`, `SEETHROUGH_DIR`, `LIVE2D_PYTHON`, `LIVE2D_PROJECT_ROOT`, `VTS_MODELS_DIR`).
+- **Java 21+**: Required for Mode A headless CLI export (`io.github.psd2live.MainKt`).
+- **RealESRGAN Weights**: [RealESRGAN_x4plus_anime_6B.pth](./resources/RealESRGAN_x4plus_anime_6B.pth).
 - **Registered MCP Servers (`~/.gemini/config/mcp_config.json`)**:
-  1. **`live2d-pipeline`** (Stdio MCP: [live2d_pipeline_mcp.py](./scripts/live2d_pipeline_mcp.py)) — Full workflow automation permissions:
-     - `pipeline_split_seethrough`, `pipeline_superres_3x`
-     - `auto_vtb_headless_export` (**100% zero-GUI official Auto_Vtb CLI export**)
-     - `auto_vtb_launch`, `auto_vtb_open_psd`, `auto_vtb_export_gui`, `auto_vtb_save_project_gui` (automated GUI open/export/save via `Ctrl+Shift+O` / `Ctrl+Shift+G` / `Ctrl+Shift+S`)
-     - `pipeline_rig_polish_standard` (automated Phase 4 bust isolation + skirt curve + lip opacity + bust render)
-     - `pipeline_rename_validate`, `pipeline_generate_vts_icon`, `pipeline_archive_project`
-  2. **`psd2live`** (Streamable HTTP MCP: `http://127.0.0.1:23871/mcp`) — Auto_Vtb's built-in 43 live rigging tools for fine-grained custom deformer/keyform edits.
-
----
-
-## Execution Modes (Choose Based on Requirement)
-
-| Mode | When to Use | Auto_Vtb Manual UI Needed? |
-| :--- | :--- | :--- |
-| **Mode A — Zero-GUI Headless Full-Auto** | Fastest 100% unattended pipeline from single PNG → ready VTS model + `icon.png`. Uses Auto_Vtb's official headless CLI (`--atlas 4096`) + headless PSD bust icon render. | **None (0 clicks, no GUI window)** |
-| **Mode B — Studio Rig-Polish Full-Auto** | Characters with wide hats, coats/capes, rigid props, or custom accessories requiring fine Phase 4 `psd2live` MCP rigging (`DeformHatFollow`, `DeformBustChest` isolation, `DeformSkirtPhysics` curve, `ArtMeshMouth_lip` opacity). | **None** via `live2d-pipeline` MCP (`auto_vtb_open_psd` → `psd2live` MCP → `auto_vtb_export_gui`); falls back to 2 UI clicks only if running in an isolated non-interactive desktop station. |
+  1. **`live2d-pipeline`** ([live2d_pipeline_mcp.py](./scripts/live2d_pipeline_mcp.py), **20 tools**):
+     - Discovery & E:-drive temp guard: `pipeline_discover_environment`, `pipeline_cleanup_auto_vtb_temp`
+     - Shared pre-process: `pipeline_split_seethrough`, `pipeline_superres_3x`
+     - Mode A: `auto_vtb_headless_export`, `pipeline_rig_polish_standard`
+     - Mode B: `pipeline_detect_rig_risks`, `pipeline_prep_arm_hand_assets`, `pipeline_rig_articulated_arms`, `pipeline_vts_live_calibrate`, `pipeline_inject_vts_hand_tracking`
+     - Mode C / GUI bridge: `auto_vtb_launch`, `project_open`, `project_export`, `auto_vtb_open_psd`, `auto_vtb_save_project_gui`, `auto_vtb_export_gui`
+     - Packaging: `pipeline_rename_validate`, `pipeline_generate_vts_icon`, `pipeline_archive_project`
+  2. **`psd2live`** (`http://127.0.0.1:23871/mcp`): Auto_Vtb's built-in 43 live rigging tools.
 
 ---
 
 ## Pipeline Overview
 
 ```text
-[Source Image]
+[Source Front-Facing Illustration]
    │
-   ▼  Phase 1: see-through Split (1280×1280 layered PSD)
-   │           MCP: live2d-pipeline.pipeline_split_seethrough  |  scripts/step1_seethrough_split.py
-   ▼  Phase 2: Unified GPU 3× Super-Resolution (3840×3840 HD PSD, color-locked)
-   │           MCP: live2d-pipeline.pipeline_superres_3x       |  scripts/step2_psd_superres_3x.py
-   ▼  Phase 3: 3× HD Layer Visual QA & Artwork Repair (eyes, mouth, hat/cloak splits, props)
-   │           references/layer_qa_checklist.md
-   ▼  Phase 4: Auto_Vtb Rigging & Export
-   │           ├─ Mode A (Zero-GUI): MCP auto_vtb_headless_export (or step4_auto_vtb_bridge.py headless-export)
-   │           └─ Mode B (Studio MCP): MCP auto_vtb_open_psd -> psd2live MCP + pipeline_rig_polish_standard -> auto_vtb_export_gui
-   │           references/psd2live_rig_playbook.md
-   ▼  Phase 5: Clean Model Rename & JSON/Atlas Integrity Check
-   │           MCP: live2d-pipeline.pipeline_rename_validate   |  scripts/step5_rename_cubism_model.py
-   ▼  Phase 6: 512×512 VTube Studio Icon Generation
-   │           MCP: live2d-pipeline.pipeline_generate_vts_icon |  scripts/step6_generate_vts_icon.py
-   ▼  Phase 7: Mandatory Editable Project Archival (<CHAR_DIR>\project\)
-               MCP: live2d-pipeline.pipeline_archive_project   |  scripts/step4_auto_vtb_bridge.py archive-project
+   ▼  Phase 1: see-through Layer Splitting (1280×1280 PSD)           [Shared: A / B / C]
+   ▼  Phase 2: GPU RealESRGAN 3× Super-Resolution (3840×3840 HD PSD) [Shared: A / B / C]
+   ▼  Phase 3: 3× HD Layer Visual QA & Artwork Repair                [Shared: A / B / C]
+   │           (references/layer_qa_checklist.md)
+   │
+   ├──► Mode C (GUI Handoff):
+   │       auto_vtb_open_psd(3x_HD.psd) -> hand over Auto_Vtb GUI to user (fallback: Ctrl+O)
+   │       [Optional later: Phases 5 / 6 / 7 after user exports]
+   │
+   ├──► Mode A (Lightweight Classic / Recommended Stable — Low Runtime & Token Cost):
+   │       ├─ Fast Headless: auto_vtb_headless_export (--atlas 4096)
+   │       └─ Studio Polish: auto_vtb_open_psd -> pipeline_rig_polish_standard (+ hat/ear/mouth) -> export
+   │       -> Phases 5 (Rename/Validate) -> 6 (VTS Icon) -> 7 (Project Archive)
+   │
+   └──► Mode B (Experimental / Lab — Stability Not Guaranteed, High Runtime & Token Cost):
+           1. Phase 3B: pipeline_detect_rig_risks -> rig_risk_profile.json
+              - Detects: wide hat | cape/cloak | puffy sleeves/ruffled cuffs | rigid side props | outer coat/badge
+              - Conditional routing: fixes run ONLY for detected risks; clean characters rig directly!
+           2. Phase 4A: pipeline_prep_arm_hand_assets (prep-arms + prep-hands)
+              - Extended rounded shoulder bulb + circular elbow gusset + conditional split cuff sandwich
+              - 3-view (Palm / 3/4 Side / Back) 6-part hand crops
+           3. Phase 4B: Standard polish + pipeline_rig_articulated_arms(--risk-profile)
+              - 26 decoupled parameters: ParamHandL/RFound, ParamShoulderL/RUp (2.2x shrug),
+                ParamArmL/RShoulder [-45..130], ParamArmL/RElbow [-10..155] (Found-gated),
+                ParamHandL/RAngleZ (unified PalmFlip-aware wrist: Palm=+1x, Side=+0.2x, Back=-1x; 0.0 deg forearm leak),
+                ParamHandL/RPosX/Y (compact 6x6 pinned-shoulder grid + post-import finalized DeformBodyXY bounds),
+                ParamHandL/RPalmFlip, ParamHandL/RFinger1..5 (unified 3-view curl + thumb tuck/occlusion)
+           4. Visual QA (6 sheets: Bust isolation, Wrist isolation 0.0 MAD, Shrug/Shoulder/Elbow,
+              Red-to-Blue Outward Swing + SIGNAL LOST, 3x4 Hands + Thumbs-Up, Back-of-Hand VTS Reality Check) -> Save & Export -> Phase 5 & 6
+           5. Phase 7 + VTS Hand Tracking Injection (safe Shoulder<=85 / Elbow<=105, dynamic HandPositionX -> Elbow
+              Red-to-Blue swing, symmetric ±42 deg AngleZ, AngleX [25..148] Back lock, L/R height calibration, mph-android backup)
 ```
 
 ---
 
-## Phase 1: Layer Splitting (`see-through`)
+## Shared Pre-Processing (Phases 1–3, Used by All 3 Modes)
 
-Preferred via MCP: `live2d-pipeline` → `pipeline_split_seethrough(image_path, out_dir, resolution=1280, steps=30, seed=42)`.
+### Phase 1: Layer Splitting (`see-through`)
+MCP: `live2d-pipeline.pipeline_split_seethrough(image_path, out_dir, resolution=1280, steps=30, seed=42)`  
+CLI: `scripts/step1_seethrough_split.py --image <IMG> --out-dir <WORK_DIR> --resolution 1280 --steps 30 --seed 42`
 
-CLI equivalent:
-```powershell
-& "E:\live2d\see-through\.venv\Scripts\python.exe" `
-  "E:\live2d\skills\live2d-auto-pipeline\scripts\step1_seethrough_split.py" `
-  --image "<SRC_IMAGE_PATH>" `
-  --out-dir "<WORK_DIR>" `
-  --resolution 1280 --steps 30 --seed 42
-```
+### Phase 2: Immediate 3× GPU Super-Resolution (Color-Locked)
+MCP: `live2d-pipeline.pipeline_superres_3x(input_psd, output_psd, scale=3, export_layers_dir, preview_png)`  
+CLI: `scripts/step2_psd_superres_3x.py --input-psd <1X_PSD> --output-psd <3X_PSD> --scale 3 --export-layers-dir <LAYERS_3X> --preview-png <PREVIEW_PNG>`
 
-**Validation Gate**:
-- Confirm the generated PSD (`<WORK_DIR>\<name>_lrsplit.psd` or `<WORK_DIR>\<name>.psd` — `see-through` writes L/R layers under `<name>.psd` in newer builds) exists and inspect extracted layers.
+### Phase 3: 3× HD Layer Visual QA & Artwork Repair
+Follow [layer_qa_checklist.md](./references/layer_qa_checklist.md) on `<WORK_DIR>\layers_3x`, then rebuild `<WORK_DIR>\<name>_lrsplit_3x_HD.psd` using `PixelLayer.frompil(img, psd, name=name, top=y0, left=x0)` with a round-trip layer-name assertion.
+- Always inspect side-by-side close-up composites via `read_file` before entering Phase 4.
 
 ---
 
-## Phase 2: Immediate Unified 3× Super-Resolution (Before Art Fixes & Rigging)
+## Mode-Specific Execution
 
-Preferred via MCP: `live2d-pipeline` → `pipeline_superres_3x(input_psd, output_psd, scale=3, export_layers_dir, preview_png)`.
+### Mode A — Lightweight Classic (Recommended Stable, No Arm / Shoulder / Hand Rig)
+> Lightweight production path: lowest runtime, lowest token usage, highest stability.
 
-CLI equivalent:
-```powershell
-& "E:\live2d\see-through\.venv\Scripts\python.exe" `
-  "E:\live2d\skills\live2d-auto-pipeline\scripts\step2_psd_superres_3x.py" `
-  --input-psd "<WORK_DIR>\<name>.psd" `
-  --output-psd "<WORK_DIR>\<name>_lrsplit_3x_HD.psd" `
-  --scale 3 `
-  --export-layers-dir "<WORK_DIR>\layers_3x" `
-  --preview-png "<WORK_DIR>\preview_3x.png"
-```
+1. **Option A1 (Zero-GUI Headless Fast Path)**:
+   - Call `live2d-pipeline.auto_vtb_headless_export(input_psd=<3X_PSD>, output_dir=<EXPORT_DIR>, atlas=4096)` (never pass `no_cmo3=True`).
+2. **Option A2 (Studio Standard Polish Path)**:
+   - Open PSD in Auto_Vtb (`auto_vtb_open_psd`, fallback `Ctrl+O`).
+   - Run `pipeline_rig_polish_standard` + character-specific face/hat/ear/mouth checks from [psd2live_rig_playbook.md](./references/psd2live_rig_playbook.md) (skipping Section 2F).
+   - Export via `auto_vtb_export_gui` (or `Ctrl+Shift+G`).
+3. Finish with **Phases 5 → 6 → 7** (`pipeline_rename_validate`, `pipeline_generate_vts_icon`, `pipeline_archive_project`).
 
-**Validation Gate**:
-- Confirm built-in round-trip reload assertion passes with all exact layer names intact.
-- Visually inspect `<WORK_DIR>\preview_3x.png` and individual layers via `read_file` to spot any `see-through` splitting or painter-order defects for Phase 3.
+### Mode B — Experimental Articulated Arms, 10 Fingers & Smart Risk Fixes (Lab)
+> **Experimental / Lab Notice**: Mode B is an **experimental** feature — **stability is NOT guaranteed** across arbitrary outfits/poses, and both **wall-clock runtime and LLM token consumption are significantly higher than Mode A** (due to multi-step arm/hand asset prep, 70+ layer MCP deformer authoring, 6-sheet visual QA iterations, and VTS tracking calibration). Recommend **Mode A** by default unless the user explicitly requests articulated hand tracking.
+1. **Phase 3B — Automatic Interference-Risk Detection**:
+   - Call `live2d-pipeline.pipeline_detect_rig_risks(psd_path=<3X_PSD>, out_json=<WORK_DIR>/rig_risk_profile.json)` (CLI: `scripts/step3b_detect_rig_risks.py`).
+   - Inspect the generated `rig_risk_profile.json` flags (and verify visually):
+     - `has_wide_hat = true` → enables `DeformHatFollow` & promotes forearm/hands to topmost above hat brim.
+     - `has_cape_or_cloak = true` → auto-measures central vest safe X bounds and enables synchronized `0.84×` `topwear` + `cloak-back` cape arm-follow (with auto-detected rigid side prop exclusion bboxes).
+     - `has_puffy_sleeve_or_cuff = true` → enables 3-layer split cuff sandwich (`arm-forearm` back ruffle → `hand` → narrow `arm-cuff-front`) in addition to the rounded shoulder bulb and circular elbow gusset.
+     - **If any flag is `false`, that correction is skipped cleanly** (slim sleeves are not split; non-cape outfits skip cape warps; hatless models keep default draw order).
+2. **Phase 4A — Arm & 3-View Hand Asset Preparation**:
+   - Generate or supply a style-matched upright open palm PNG (+ optional dorsal back-of-hand PNG).
+   - Call `live2d-pipeline.pipeline_prep_arm_hand_assets(action="prep-arms", ..., risk_profile=<RISK_JSON>)` and `action="prep-hands"` (CLI: `scripts/step4a_prep_arm_hand_assets.py`).
+   - Visually inspect generated QA strips (`qa_shoulder_cuff_*.png`, `qa_wrist_sandwich_*.png`, `qa_3view_hands_upright.png`).
+3. **Phase 4B — Open in Auto_Vtb & Build Risk-Driven Articulated Rig**:
+   - Open PSD (`auto_vtb_open_psd`, fallback `Ctrl+O`), run `pipeline_rig_polish_standard`, create a clean pre-arm `history_checkpoint`.
+   - Call `live2d-pipeline.pipeline_rig_articulated_arms(arm_meta=..., hand_meta=..., risk_profile=<RISK_JSON>)` (CLI: `scripts/step4b_articulated_arms_hands.py`).
+   - Visually verify **6 mandatory QA sheets** via `psd2live.view_render_model`:
+     1. **Bust Isolation Heatmap**: `ParamBust = -1` vs `+1` — red diff strictly inside chest box (`0 px` on waist/coat/badge).
+     2. **Wrist Isolation (`0.0000` forearm MAD)**: Fix Shoulder=0, Elbow=0, sweep `AngleZ = -20 / 0 / +20 / +45°` across Palm, Side, and Back — verify forearm stays 100% stationary, Palm rotates `+1×`, Side dampens `+0.2×`, and Back rotates `-1×` (VTS local-Z compensation) around the same unified wrist pivot.
+     3. **Shrug, Shoulder & Elbow**: Single/both-side shrug (`ParamShoulderUp=+1.0`, ~92 px lift with shoulder cloth), fixed upper arm + elbow `+90°`, elbow raised to shoulder height (`Sh=75°`).
+     4. **Face Reach, Red-to-Blue Outward Transition & `SIGNAL LOST` Stress Test**: Ipsilateral cheek → face midline → contralateral cheek, continuous Red→Blue swing, plus `Found=0` stress test (`MAD < 0.2`).
+     5. **3×4 Hand Gestures**: Palm (`-1`), Side (`0`), Back (`+1`) × Open, Fist, Peace, Thumbs-Up — verify unified curl and crisp thumb tuck/occlusion.
+     6. **Back-of-Hand VTS Reality Check**: Verify Back Upright (`aZ=-10°`), Back Tilt Outward (`aZ=+35°`), Max Fold Stress (`Sh=85, El=105, aZ=+42°`, zero eye-poke), and **Back Thumbs-Up 👍 R / L / Both (`Sh=55, El=105, aZ=-40°, F1=1, F2..5=0`)** with thumbs pointing straight UP (`12:00`).
+4. **Save, Export, Validate & Inject VTS Hand Tracking**:
+   - Save (`Ctrl+S` recommended on 70+ layer projects; temp staging runs inside `<CHAR_DIR>\project\.auto_vtb_tmp` on data drive) and export (`project_export` / `Ctrl+Shift+G`).
+   - Run **Phase 5** (`pipeline_rename_validate`) + assert all **26** arm/hand/reach/found-gate parameters exist in both `.cdi3.json` and binary `.moc3`.
+   - Run **Phase 6** (`pipeline_generate_vts_icon`).
+   - Optional live camera calibration: `pipeline_vts_live_calibrate(out_json=<WORK_DIR>/vts_calibration.json)` (records 12s via VTS Public API `ws://127.0.0.1:8001` to auto-compensate L/R `PositionY` camera tilt and `AngleX` Palm/Back thresholds).
+   - Inject VTS tracking:
+     - Primary webcam config: `pipeline_inject_vts_hand_tracking(model_dir=<MODEL_DIR>, profile="vts-webcam", calibration_json=<OPTIONAL_CALIB>)`
+     - Companion Android backup: `pipeline_inject_vts_hand_tracking(model_dir=<MODEL_DIR>, profile="mph-android", output_path=<MODEL_DIR>/<ModelName>.vtube.mph_android.json)`
+   - Run **Phase 7** (`pipeline_archive_project`) and deploy clean runtime folder (excluding `.cmo3`).
+   - **CRITICAL VTS Rule**: Always remind the user to **completely close VTube Studio before overwriting** the model directory so VTS does not overwrite disk `.vtube.json` from memory on exit.
 
----
-
-## Phase 3: 3× HD Layer QA & Artwork Repair (Pre-Rigging)
-
-Read [layer_qa_checklist.md](./references/layer_qa_checklist.md) and repair splitting/visual defects directly on the 3× PNGs in `<WORK_DIR>\layers_3x`, then rebuild `<WORK_DIR>\<name>_lrsplit_3x_HD.psd`.
-
-Priority repairs to check on every character:
-1. **Painter Order & Fused Layers**: Verify `eyelash-r/l` & `eyebrow-r/l` are ABOVE `face`; split any hat or cloak back fused into `topwear` (`hat-back` behind `back hair`, `headwear` hat-front above `front hair`, `cloak-back` behind sleeves/legs, `topwear` front vest/shoulder flaps above `handwear-r/l` & `neck`).
-2. **Eyes**: Symmetrical clean `eyewhite-r/l`, crisp `eyelash-r/l`, and **seamless rounded top domes on `irides-r/l`** (prevents flat-top cutoff when looking down).
-3. **Mouth**: Replace thin closed mouth with a clean 3× petite anime open mouth (`~64×38 px`).
-4. **Legs/Boots & Hairclips**: Split `legwear`/`footwear` cleanly into `-r`/`-l` and separate hairclips into `headwear-r`/`headwear-l`.
-5. **Waist & Props**: Add `waist` gap patch; separate rigid bags/badges/wands cleanly so sleeves or skirts never clip through them.
-
-> **PSD Rebuild Pitfall**: Always use `PixelLayer.frompil(img, psd, name=name, top=y0, left=x0)` (never `layer_name=`) and run a reload assertion checking every `layer.name`.
-
-**Validation Gate**:
-- Render 3× close-up side-by-side verification composites (face/hat vs reference, torso/cloak vs reference, neutral + extreme downward gaze) and inspect via `read_file`.
-
----
-
-## Phase 4: Auto_Vtb Automated Rigging & Export
-
-### Mode A — Zero-GUI Headless Full-Auto (No Auto_Vtb Window Required)
-Preferred via MCP: `live2d-pipeline` → `auto_vtb_headless_export(input_psd, output_dir, atlas=4096)`.
-
-CLI equivalent:
-```powershell
-& "E:\live2d\see-through\.venv\Scripts\python.exe" `
-  "E:\live2d\skills\live2d-auto-pipeline\scripts\step4_auto_vtb_bridge.py" `
-  headless-export `
-  --input-psd "<WORK_DIR>\<name>_lrsplit_3x_HD.psd" `
-  --output-dir "<EXPORT_DIR>" `
-  --atlas 4096
-```
-Runs Auto_Vtb's official JVM CLI (`io.github.psd2live.MainKt --input ... --output ... --atlas 4096`) in ~10 seconds with zero GUI, directly producing `.moc3`, `.cmo3`, `4096×4096 texture_00.png`, `.model3.json`, `.physics3.json`, expressions, and motions.
-
-### Mode B — Studio Rig-Polish Full-Auto (`live2d-pipeline` + `psd2live` MCP)
-1. **Auto-Open PSD**: Call `live2d-pipeline` → `auto_vtb_open_psd(psd_path="<WORK_DIR>\\<name>_lrsplit_3x_HD.psd")` (automatically launches `Auto_Vtb.exe` if needed, triggers `Ctrl+Shift+O`, loads the PSD, and waits until `psd2live` MCP reports `loaded=true, busy=false`).
-   - *Note*: If invoked from an isolated non-interactive desktop session where Win32 cannot focus GUI windows, fall back to asking the user to open the PSD in Auto_Vtb (or switch to Mode A).
-2. **Standard Automated Rig Polish**: Call `live2d-pipeline` → `pipeline_rig_polish_standard(qa_dir, chest_box, render_bust_out)` for strict chest-only `DeformBustChest` isolation, smooth monotonic `DeformSkirtPhysics` curve, delicate `ArtMeshMouth_lip_0/1` opacity, and `1024×1024` bust render.
-3. **Character-Specific Polish via `psd2live` MCP**: Follow [psd2live_rig_playbook.md](./references/psd2live_rig_playbook.md) for custom accessories (e.g., `DeformHatFollow` 3D head-turn warp for hats, rebinding hairclips to `DeformHairFrontPhysics`, far-ear fade `DeformEarOcclusionR/L`, pixel-diff heatmap verification, and 4-sheet multi-pose QA verification).
-4. **Auto-Export**: Call `live2d-pipeline` → `auto_vtb_export_gui(output_dir="<EXPORT_DIR>")` (triggers `Ctrl+Shift+G` Export To Directory and waits for Cubism files to finish writing).
+### Mode C — Pre-Processing Only + Auto_Vtb GUI Handoff
+1. Run **Phases 1 → 2 → 3** and visually verify the repaired 3× HD PSD (`<WORK_DIR>\<name>_lrsplit_3x_HD.psd`).
+2. Attempt to launch Auto_Vtb and load the repaired 3× HD PSD automatically via `live2d-pipeline.auto_vtb_open_psd(psd_path=<3X_PSD>)`.
+   - If desktop window focus is restricted (non-interactive session or SendKeys timeout), ensure Auto_Vtb is launched via `auto_vtb_launch` and clearly instruct the user to press **`Ctrl+O`** (or **`Ctrl+Shift+O`**) in Auto_Vtb to open `<3X_PSD>`.
+3. Stop and hand over full control of the Auto_Vtb GUI to the user for manual mesh, deformer, physics, and export editing.
+4. *(On-demand follow-up)*: Once the user finishes exporting from Auto_Vtb, offer to run Phases 5, 6, and 7 (`pipeline_rename_validate`, `pipeline_generate_vts_icon`, `pipeline_archive_project`) on their exported directory.
 
 ---
 
-## Phase 5: Clean Model Renaming & Integrity Validation
+## Packaging & Archival Gates (Phases 5–7)
 
-Preferred via MCP: `live2d-pipeline` → `pipeline_rename_validate(model_dir="<EXPORT_DIR>", name="<ModelName>")`.
-
-CLI equivalent:
-```powershell
-& "E:\live2d\see-through\.venv\Scripts\python.exe" `
-  "E:\live2d\skills\live2d-auto-pipeline\scripts\step5_rename_cubism_model.py" `
-  --model-dir "<EXPORT_DIR>" `
-  --name "<ModelName>"
-```
-
-**Validation Gate**:
-- Reports `0 leftover references`, all referenced files exist with non-zero bytes, and `texture_00.png` (`4096×4096` RGBA) loads cleanly.
-
----
-
-## Phase 6: VTube Studio Icon Generation (`icon.png`)
-
-Preferred via MCP: `live2d-pipeline` → `pipeline_generate_vts_icon(input_png="<BUST_1024_PNG>", output_png="<EXPORT_DIR>\\icon.png", style="soft-warm", preview_png="<WORK_DIR>\\icon_vts_preview.png")`.
-- In **Mode A (Headless)** without a live `psd2live` bust render, omit `input_png` and pass `input_psd="<WORK_DIR>\\<name>_lrsplit_3x_HD.psd"` — the tool automatically composites & crops a crisp `1024×1024` transparent bust portrait headlessly!
-
-CLI equivalent:
-```powershell
-& "E:\live2d\see-through\.venv\Scripts\python.exe" `
-  "E:\live2d\skills\live2d-auto-pipeline\scripts\step6_generate_vts_icon.py" `
-  --input-png "<BUST_RENDER_1024_PNG>" `
-  --output-png "<EXPORT_DIR>\icon.png" `
-  --size 512 --style soft-warm `
-  --preview-png "<WORK_DIR>\icon_vts_preview.png"
-```
-
-**Validation Gate**:
-- Visually inspect `<WORK_DIR>\icon_vts_preview.png` via `read_file` to verify head crown, accessories, face, and collar sit cleanly inside VTube Studio's rounded-square mask.
-- Confirm `<EXPORT_DIR>\<ModelName>.vtube.json` was automatically generated/updated with `"FileReferences": { "Icon": "icon.png", "Model": "<ModelName>.model3.json" }` so **VTube Studio displays the icon automatically on first import without manual selection**.
-
----
-
-## Phase 7: Mandatory Editable Project Preservation (`<CHAR_DIR>\project\`)
-
-**CRITICAL RULE**: Never discard editable project files after exporting to VTube Studio, and **never** pass `--no-cmo3` when exporting from Auto_Vtb. Every pipeline run MUST archive a complete, self-contained editable engineering bundle into `<CHAR_DIR>\project\` (separate from the VTube Studio runtime folder `<CHAR_DIR>\<ModelName>\`) so the character can be re-edited later in Photoshop/CSP, Auto_Vtb, or Live2D Cubism Editor.
-
-Preferred via MCP:
-- (Mode B GUI only, optional before export): `live2d-pipeline` → `auto_vtb_save_project_gui(project_file="<CHAR_DIR>\\project\\<ModelName>.psd2live")` (or `psd2live.project_save` if already bound).
-- (Always required in both Mode A and Mode B): `live2d-pipeline` → `pipeline_archive_project(project_dir="<CHAR_DIR>\\project", model_name="<ModelName>", hd_psd="<WORK_DIR>\\<name>_lrsplit_3x_HD.psd", model_dir="<EXPORT_DIR>", layers_dir="<WORK_DIR>\\layers_3x_repaired", repair_script="<REPAIR_SCRIPT_PY>")`.
-
-CLI equivalent:
-```powershell
-& "E:\live2d\see-through\.venv\Scripts\python.exe" `
-  "E:\live2d\skills\live2d-auto-pipeline\scripts\step4_auto_vtb_bridge.py" `
-  archive-project `
-  --project-dir "<CHAR_DIR>\project" `
-  --model-name "<ModelName>" `
-  --hd-psd "<WORK_DIR>\<name>_lrsplit_3x_HD.psd" `
-  --model-dir "<EXPORT_DIR>" `
-  --layers-dir "<WORK_DIR>\layers_3x_repaired" `
-  --repair-script "<REPAIR_SCRIPT_PY>"
-```
-
-**Preserved Artifacts inside `<CHAR_DIR>\project\`**:
-- `<ModelName>_3x_HD.psd` — Repaired `3840×3840` layered source PSD (Photoshop / CSP / Auto_Vtb)
-- `<ModelName>.cmo3` — Editable Live2D Cubism 5 Editor project
-- `<ModelName>.psd2live.json` — Auto_Vtb rig metadata & parameter specification
-- `<ModelName>.psd2live` — Portable Auto_Vtb workspace archive (when Mode B GUI is used)
-- `layers_3x_repaired/` — Individual 3× HD layer PNGs + `manifest.json`
-- `repair_<ModelName>_3x.py` — Exact reproducible Phase 3 artwork repair script
-- `PROJECT_MANIFEST.json` — Timestamped manifest indexing all archived files
-
-**Validation Gate**:
-- Confirm `<CHAR_DIR>\project\PROJECT_MANIFEST.json` exists and verify `<ModelName>_3x_HD.psd` and `<ModelName>.cmo3` are present with non-zero bytes.
-
+- **Phase 5 (`pipeline_rename_validate`)**: Clean ASCII model rename, rewrite all JSON refs, verify `0 leftover references` and valid `4096×4096` RGBA atlas.
+- **Phase 6 (`pipeline_generate_vts_icon`)**: `512×512` `icon.png` + automatic `<ModelName>.vtube.json` binding (`FileReferences.Icon = "icon.png"`).
+- **Phase 7 (`pipeline_archive_project` — Mandatory for Modes A & B)**: Preserve `<ModelName>_3x_HD.psd`, `<ModelName>.cmo3`, `<ModelName>.psd2live.json`, optional `<ModelName>.psd2live`, `layers_3x_repaired/`, repair script, and `PROJECT_MANIFEST.json` inside `<CHAR_DIR>\project\`.

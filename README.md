@@ -2,25 +2,37 @@
   <b>English</b> | <a href="./README.zh-CN.md">简体中文</a> | <a href="./README.ja.md">日本語</a>
 </p>
 
-# Live2D Auto Pipeline (Agent Skill + MCP Server)
+# Live2D Auto Pipeline v2.0 (3-Mode Agent Skill + MCP Server)
 
-> **Single front-facing anime illustration → Fully automated 3× HD (`3840×3840` / single `4096×4096` atlas) Live2D Cubism 5 model ready for VTube Studio, with automatic icon binding and editable project archival.**
+> **Single front-facing anime illustration → 3× HD (`3840×3840` / `4096×4096` atlas) Live2D Cubism 5 model ready for VTube Studio — featuring 3 execution modes (Lightweight Mode A, Experimental Hand-Tracking Mode B, and Pre-Process GUI Handoff Mode C), unified install-root storage (zero `C:` drive bloat), automatic interference-risk detection, and a 20-tool MCP server.**
+
+---
+
+## ✨ Three Execution Modes
+
+| Mode | Tier & Cost | Scope | Arm / Shoulder / 10-Finger Rig? | Auto_Vtb GUI Handling |
+| :--- | :--- | :--- | :---: | :--- |
+| **Mode A — Lightweight Classic (Recommended)** | **Lightweight / Stable** — fast turnaround, low runtime & low token cost | Full pipeline (Phases 1–7) for face, head/body XYZ, hair, bust & skirt physics | **No** (lightweight classic VTuber rig) | Zero-GUI headless CLI (`--atlas 4096`), OR optional GUI + `psd2live` MCP studio polish |
+| **Mode B — Experimental Hand Tracking (Lab)** | **Experimental / Lab** — **stability not guaranteed**; significantly **higher runtime & token usage** than Mode A | Full Mode A + **automatic interference-risk scan** + articulated arms, elbow joint node, independent shrug (`2.2×`), `6×6` pinned-shoulder reach, unified `PalmFlip`-aware wrist (`0.0` forearm leak + exact Back-of-Hand local-Z compensation), `SIGNAL LOST` zero-deformity gate, 3-view Palm/Side/Back 10-finger rig & VTS hand-tracking injection | **Yes** (26 arm/hand params; **hat/cape/puffy-sleeve/prop fixes run ONLY when detected**) | Auto_Vtb GUI + `psd2live` MCP (plus optional 12s live VTS webcam calibration via `ws://127.0.0.1:8001`) |
+| **Mode C — Pre-Process & GUI Handoff** | **Pre-Process Only** | Pre-processing only: `see-through` split → GPU 3× SR → 3× HD layer QA/repair | User authors manually in Auto_Vtb | Automatically launches Auto_Vtb & loads the repaired 3× HD PSD (prompts **`Ctrl+O`** if focus is restricted); Phases 5–7 remain available after export |
 
 ---
 
 ## ✨ Highlights
 
-- **7-Phase End-to-End Automation**:
-  1. **Phase 1 — AI Layer Decomposition**: Runs [`see-through`](https://github.com/shitagaki-lab/see-through) (LayerDiff3D + Marigold depth estimation) to decompose a single front-facing anime illustration into a `1280×1280` left/right-split layered PSD.
-  2. **Phase 2 — Immediate 3× GPU Super-Resolution with Color Locking**: Runs `RealESRGAN_x4plus_anime_6B` independently per layer with straight-alpha edge bleeding, dual RGB + Alpha 4×→3× upscaling, and low-frequency color locking to produce a crisp `3840×3840` HD PSD *before* artwork touch-ups and rigging.
-  3. **Phase 3 — 3× HD Layer Visual QA & Repair**: Guided by [layer_qa_checklist.md](./references/layer_qa_checklist.md) to systematically fix missing footwear, flat-topped irises (downward-gaze gaps), painter-order errors, hallucinated ears, fused hats/cloaks, petite 3× open mouths, and waist gap patches.
-  4. **Phase 4 — Dual-Mode Auto_Vtb Rigging & Cubism 5 Export**:
-     - **Mode A (Zero-GUI Headless Full-Auto)**: Invokes Auto_Vtb's official JVM CLI (`--atlas 4096`) with zero GUI window to export all 18 Cubism 5 files in 5–10 seconds.
-     - **Mode B (Studio MCP Rig Polish)**: Integrates with the 43 built-in MCP tools in [`Auto_Vtb_beta` (2.4 beta)](https://github.com/lTwTlol/Auto_Vtb_beta) / [`psd2live`](https://github.com/tsunehimatoi/psd2live) and [psd2live_rig_playbook.md](./references/psd2live_rig_playbook.md) for chest-only bust bounce isolation (`DeformBustChest` + pixel-diff heatmap verification), 3D hat tracking, hairclip physics binding, monotonic skirt/prop curves, and delicate mouth lip opacity.
-  5. **Phase 5 — Clean Renaming & Integrity Validation**: Normalizes all filenames and the `4096×4096` texture atlas folder, rewrites all JSON references, and asserts zero leftover references and a valid RGBA atlas.
-  6. **Phase 6 — VTube Studio `512×512` Icon & Automatic `.vtube.json` Binding**: Generates a rounded-square-friendly `icon.png` and automatically writes `<ModelName>.vtube.json` with `FileReferences.Icon = "icon.png"` plus 15 standard face-tracking parameters so VTube Studio displays the model icon automatically on first import.
-  7. **Phase 7 — Mandatory Editable Project Archival**: Archives the repaired `3× HD PSD`, editable `.cmo3`, `.psd2live.json` (and optional `.psd2live`), individual 3× layer PNGs, and the Phase 3 repair script into `<CHAR_DIR>/project/` for future edits in Photoshop, Clip Studio Paint, Auto_Vtb, or Live2D Cubism Editor.
-- **Zero-Dependency Companion MCP Server (`live2d-pipeline`)**: Pure Python standard-library Stdio MCP server exposing **11 end-to-end workflow tools** to Antigravity, Claude Code, Cursor, Codex, and other MCP hosts.
+- **Shared High-Precision Pre-Processing (Phases 1–3)**:
+  1. **Phase 1 — AI Layer Decomposition**: Runs [`see-through`](https://github.com/shitagaki-lab/see-through) (LayerDiff3D + Marigold) to split a single front-facing illustration into a `1280×1280` layered PSD.
+  2. **Phase 2 — Immediate 3× GPU Super-Resolution with Color Locking**: Runs `RealESRGAN_x4plus_anime_6B` per layer with edge bleeding and low-frequency color locking (`3840×3840`) *before* artwork repair and rigging.
+  3. **Phase 3 — 3× HD Layer Visual QA & Repair**: Guided by [layer_qa_checklist.md](./references/layer_qa_checklist.md) (footwear, rounded top iris domes, painter order, petite 3× open mouth, waist gap patch).
+- **Mode B — Smart Interference-Risk Detection (`step3b_detect_rig_risks.py`)**:
+  - Scans the 3× HD PSD automatically before arm rigging to produce `rig_risk_profile.json`:
+    - **Wide hat (`has_wide_hat`)** → enables `DeformHatFollow` & promotes forearm/hands above hat brim.
+    - **Cape / cloak (`has_cape_or_cloak`)** → auto-measures central vest safe X bounds (zero hardcoded coordinates) and builds synchronized `0.84×` `topwear` + `cloak-back` arm-raise follow.
+    - **Puffy sleeves / wide ruffled cuffs (`has_puffy_sleeve_or_cuff`)** → enables extended rounded shoulder bulb, circular elbow gusset, and **3-layer split cuff sandwich** (wide ruffle petals behind hand, narrow wrist ribbon in front). Slim/bare sleeves skip cuff splitting cleanly.
+    - **Rigid side props (`has_rigid_side_props`)** → auto-extracts padded exclusion bboxes so hip bags/wands never ghost behind lifted cloaks.
+  - **Unified PalmFlip-Aware Wrist & `SIGNAL LOST` Gate**: Decouples forearm (`0.0000` MAD on wrist tilt), compensates VTS's hand-local Z-axis sign inversion in Back-of-Hand view (so **Back-of-Hand Thumbs-Up 👍 points straight UP** and Back outward/inward tilt matches real hands with zero broken-wrist zigzags), drives dynamic Red-to-Blue elbow swing via `HandPositionX`, and forces intact 5-finger open resting palms when tracking is lost (`ParamHandL/RFound = 0`).
+- **Packaging & Archival (Phases 5–7)**: Clean ASCII rename + JSON/4K atlas validation, `512×512` VTube Studio `icon.png` + `.vtube.json` auto-binding (`vts-webcam` primary + `mph-android` companion backup), zero-`C:`-bloat per-model `project/.auto_vtb_tmp` isolation, and mandatory editable project archival (`<CHAR_DIR>/project/`).
+- **Zero-Dependency Companion MCP Server (`live2d-pipeline` v2.0)**: Pure Python stdlib Stdio MCP server exposing **20 workflow tools** (including portable workspace discovery & UIA `project_open`/`project_export`).
 
 ---
 
@@ -29,22 +41,23 @@
 ```text
 [Source Front-Facing Anime Illustration]
    │
-   ▼  Phase 1: see-through Layer Splitting (1280×1280 layered PSD)
-   │           MCP: pipeline_split_seethrough    | scripts/step1_seethrough_split.py
-   ▼  Phase 2: GPU RealESRGAN 3× Super-Resolution (3840×3840 HD PSD, color-locked)
-   │           MCP: pipeline_superres_3x         | scripts/step2_psd_superres_3x.py
-   ▼  Phase 3: 3× HD Layer Visual QA & Artwork Repair
-   │           references/layer_qa_checklist.md
-   ▼  Phase 4: Auto_Vtb Rigging & Cubism 5 Export
-   │           ├─ Mode A (Zero-GUI): MCP auto_vtb_headless_export
-   │           └─ Mode B (Studio MCP): MCP auto_vtb_open_psd -> psd2live MCP
-   │              + pipeline_rig_polish_standard -> auto_vtb_export_gui
-   ▼  Phase 5: Clean Rename & JSON / 4K Atlas Integrity Check
-   │           MCP: pipeline_rename_validate     | scripts/step5_rename_cubism_model.py
-   ▼  Phase 6: 512×512 VTube Studio Icon + Auto .vtube.json Binding
-   │           MCP: pipeline_generate_vts_icon   | scripts/step6_generate_vts_icon.py
-   ▼  Phase 7: Editable Project Archival (<CHAR_DIR>/project/)
-               MCP: pipeline_archive_project     | scripts/step4_auto_vtb_bridge.py archive-project
+   ▼  Phase 1: see-through Layer Splitting (1280×1280 PSD)              [A / B / C]
+   ▼  Phase 2: GPU RealESRGAN 3× Super-Resolution (3840×3840 HD PSD)    [A / B / C]
+   ▼  Phase 3: 3× HD Layer Visual QA & Artwork Repair                   [A / B / C]
+   │
+   ├──► Mode C (GUI Handoff):
+   │       auto_vtb_open_psd(3x_HD.psd) -> Hand over Auto_Vtb GUI (fallback: Ctrl+O)
+   │
+   ├──► Mode A (Lightweight Classic / Recommended Stable — Low Runtime & Token Cost):
+   │       ├─ Headless CLI: auto_vtb_headless_export (--atlas 4096)
+   │       └─ Studio MCP  : project_open -> pipeline_rig_polish_standard -> project_export
+   │       -> Phases 5 (Rename/Validate) -> 6 (VTS Icon) -> 7 (Project Archive)
+   │
+   └──► Mode B (Experimental / Lab — Stability Not Guaranteed, High Runtime & Token Cost):
+           Phase 3B: pipeline_detect_rig_risks -> rig_risk_profile.json
+           Phase 4A: pipeline_prep_arm_hand_assets (shoulder bulb / elbow node / conditional cuff / 3-view hands)
+           Phase 4B: pipeline_rig_articulated_arms(--risk-profile) -> 6-sheet visual QA -> project_export
+           Phases 5–7 + pipeline_vts_live_calibrate (optional) + pipeline_inject_vts_hand_tracking
 ```
 
 ---
@@ -52,24 +65,16 @@
 ## 📦 Prerequisites & Setup
 
 ### 1. Upstream Dependencies
-This repository contains only the orchestration Agent Skill, QA/repair references, helper scripts, and companion MCP server. Please install the upstream tools locally first:
+1. **[see-through](https://github.com/shitagaki-lab/see-through)**: CUDA GPU Python venv (`torch`, `pillow`, `opencv-python`, `numpy`, `scipy`, `psd-tools`) with `seethroughv0.0.2_layerdiff3d` and `seethroughv0.0.1_marigold`.
+2. **[Auto_Vtb_beta (2.4 beta)](https://github.com/lTwTlol/Auto_Vtb_beta)** (based on **[psd2live](https://github.com/tsunehimatoi/psd2live)**).
+3. **Java 21+**: Required for Mode A zero-GUI headless CLI export.
+4. **RealESRGAN Anime 6B Weights**: Auto-downloaded on first run into `resources/RealESRGAN_x4plus_anime_6B.pth`.
 
-1. **[see-through](https://github.com/shitagaki-lab/see-through)**: CUDA GPU Python virtual environment with local `seethroughv0.0.2_layerdiff3d` and `seethroughv0.0.1_marigold` weights, plus `torch` (CUDA), `pillow`, `opencv-python`, `numpy`, and `psd-tools`.
-2. **[Auto_Vtb_beta (2.4 beta)](https://github.com/lTwTlol/Auto_Vtb_beta)**: Desktop distribution based on parent project **[psd2live](https://github.com/tsunehimatoi/psd2live)** (tested and verified on **Auto_Vtb 2.4 beta**).
-3. **Java 21+**: Required for Mode A zero-GUI headless export via Auto_Vtb's official CLI (`io.github.psd2live.MainKt`).
-4. **RealESRGAN Anime 6B Weights**:
-   - On first run, `step2_psd_superres_3x.py` automatically downloads `RealESRGAN_x4plus_anime_6B.pth` from the official release if missing.
-   - Or download [`RealESRGAN_x4plus_anime_6B.pth`](https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.2.4/RealESRGAN_x4plus_anime_6B.pth) manually and place it in `resources/`.
-
-### 2. Install as an Agent Skill
-Clone this repository into your agent's skills directory (for example `~/.gemini/config/skills/live2d-auto-pipeline` or your workspace `skills/live2d-auto-pipeline`):
-
+### 2. Install & Configure MCP Servers
 ```bash
 git clone https://github.com/CirnoOwO/live2d-auto-pipeline.git
 ```
-
-### 3. Configure MCP Servers
-See [mcp_config.example.json](./mcp_config.example.json) and add `live2d-pipeline` alongside Auto_Vtb's `psd2live` in your MCP configuration (e.g. `~/.gemini/config/mcp_config.json`):
+Register `live2d-pipeline` alongside Auto_Vtb's `psd2live` in your MCP config (see [mcp_config.example.json](./mcp_config.example.json)):
 
 ```json
 {
@@ -82,9 +87,7 @@ See [mcp_config.example.json](./mcp_config.example.json) and add `live2d-pipelin
     },
     "live2d-pipeline": {
       "command": "<PATH_TO_SEETHROUGH_VENV>\\Scripts\\python.exe",
-      "args": [
-        "<PATH_TO_REPO>\\scripts\\live2d_pipeline_mcp.py"
-      ],
+      "args": ["<PATH_TO_REPO>\\scripts\\live2d_pipeline_mcp.py"],
       "env": {
         "SEETHROUGH_DIR": "<PATH_TO_SEETHROUGH_REPO>",
         "AUTO_VTB_DIR": "<PATH_TO_AUTO_VTB_2.4_BETA>"
@@ -94,33 +97,48 @@ See [mcp_config.example.json](./mcp_config.example.json) and add `live2d-pipelin
 }
 ```
 
-### 4. Environment Variables
+### 3. Environment Variables & Unified Install-Root Storage
+
+All PSD2Live workspaces (`agent-workspaces/`, `tmp/`), VTS auth tokens (`vts_auth_token.txt`), and `see-through` model caches (`models/.cache/`) are unified inside the user's Live2D install root (`<WORKSPACE_ROOT>\PSD2Live\`), and `Auto_Vtb.cfg` is automatically pinned via relative `-Dpsd2live.agent.store` / `-Djava.io.tmpdir` so **`C:\Users\<User>\AppData\Local` is never polluted**.
 
 | Variable | Description | Default |
 | :--- | :--- | :--- |
-| `SEETHROUGH_DIR` | Path to local `see-through` repository | `E:\live2d\see-through` |
-| `AUTO_VTB_DIR` | Path to local `Auto_Vtb` directory (containing `Auto_Vtb.exe` & `app/`) | `E:\live2d\Auto_Vtb_2.4_beta` |
+| `LIVE2D_WORKSPACE` | Top-level Live2D install/workspace root | Auto-discovered via `workspace_discovery.py` |
+| `PSD2LIVE_DATA_DIR` | Unified PSD2Live workspace & token dir | `<WORKSPACE_ROOT>\PSD2Live` |
+| `SEETHROUGH_DIR` | Path to local `see-through` repository | Auto-discovered (`<WORKSPACE_ROOT>\see-through`) |
+| `AUTO_VTB_DIR` | Path to local `Auto_Vtb` directory (`Auto_Vtb.exe` & `app/`) | Auto-discovered (`<WORKSPACE_ROOT>\Auto_Vtb*`) |
+| `LIVE2D_PROJECT_ROOT` | Character projects root folder | Auto-discovered (`<WORKSPACE_ROOT>\Project`) |
+| `VTS_MODELS_DIR` | VTube Studio `StreamingAssets/Live2DModels` path | Auto-discovered from Steam `libraryfolders.vdf` |
 | `REALESRGAN_WEIGHTS` | Path to `RealESRGAN_x4plus_anime_6B.pth` | `<repo>/resources/RealESRGAN_x4plus_anime_6B.pth` |
-| `LIVE2D_PYTHON` | Python executable used for pipeline subprocesses | Current `sys.executable` |
-| `PSD2LIVE_MCP_CONFIG` | Path to `mcp_config.json` containing `psd2live` auth | `~/.gemini/config/mcp_config.json` |
-| `PSD2LIVE_MCP_URL` / `PSD2LIVE_MCP_TOKEN` | Optional direct override for Auto_Vtb `psd2live` MCP URL & Bearer token | Loaded from `PSD2LIVE_MCP_CONFIG` |
+| `LIVE2D_PYTHON` | Python executable for subprocesses | Auto-discovered CUDA venv or `sys.executable` |
+| `PSD2LIVE_MCP_CONFIG` | Path to `mcp_config.json` with `psd2live` auth | `~/.gemini/config/mcp_config.json` |
+| `PSD2LIVE_MCP_URL` / `PSD2LIVE_MCP_TOKEN` | Direct override for Auto_Vtb `psd2live` MCP URL/token | Loaded from `PSD2LIVE_MCP_CONFIG` |
 
 ---
 
-## 🛠️ `live2d-pipeline` MCP Tools (11 Tools)
+## 🛠️ `live2d-pipeline` MCP Tools (20 Tools)
 
-| Tool Name | Phase | Description |
+| Tool Name | Mode / Phase | Description |
 | :--- | :---: | :--- |
-| `pipeline_split_seethrough` | 1 | Run `see-through` (LayerDiff3D + Marigold) to split an illustration into a 1× layered PSD |
-| `pipeline_superres_3x` | 2 | GPU RealESRGAN 3× super-resolution (`1280 → 3840`) with edge bleeding & color locking |
-| `auto_vtb_headless_export` | 4A | **Zero-GUI** official Auto_Vtb CLI auto-rig & Cubism 5 export (`4096×4096` atlas) |
-| `auto_vtb_launch` | 4B | Launch `Auto_Vtb.exe` and wait for `psd2live` MCP on port `23871` |
-| `auto_vtb_open_psd` | 4B | Focus Auto_Vtb, open PSD via `Ctrl+Shift+O`, and wait for auto-rigging to finish |
-| `pipeline_rig_polish_standard` | 4B | Standard MCP polish: chest-only `DeformBustChest`, monotonic skirt physics, mouth lip opacity |
-| `auto_vtb_save_project_gui` | 4B/7 | Save portable `.psd2live` workspace archive via `Ctrl+Shift+S` |
-| `auto_vtb_export_gui` | 4B | Trigger Export To Directory via `Ctrl+Shift+G` and wait for Cubism export |
-| `pipeline_rename_validate` | 5 | Clean ASCII rename, rewrite all JSON references, verify 0 leftovers & 4K RGBA atlas |
-| `pipeline_generate_vts_icon` | 6 | Render `512×512` `icon.png` + auto-write `<ModelName>.vtube.json` (`Icon: "icon.png"`) |
+| `pipeline_discover_environment` | Discovery | Auto-discover local `Auto_Vtb`, `see-through`, CUDA Python venv, `Project` root & VTS `Live2DModels` |
+| `pipeline_cleanup_auto_vtb_temp` | Safety | Purge stale `psd2live-*` temp dirs on `C:` & `<CHAR_DIR>/project/.auto_vtb_tmp` |
+| `project_open` | Mode A/B/C | Open `.psd2live` or `.psd` in Auto_Vtb GUI via Windows UIA with E:-drive temp isolation |
+| `project_export` | Mode A/B | Export Cubism 5 model via Windows UIA (`Ctrl+Shift+G`) and wait for `.moc3` completion |
+| `pipeline_split_seethrough` | Shared 1 | Split single illustration into 1× layered PSD via `see-through` |
+| `pipeline_superres_3x` | Shared 2 | GPU RealESRGAN 3× super-resolution (`1280 → 3840`) with color locking |
+| `pipeline_detect_rig_risks` | Mode B / 3B | Auto-detect wide hat, cape/cloak, puffy sleeves/cuffs, rigid side props & badges (`rig_risk_profile.json`) |
+| `auto_vtb_headless_export` | Mode A / 4A | Zero-GUI official Auto_Vtb CLI auto-rig & Cubism 5 export (`4096×4096`) |
+| `auto_vtb_launch` | Mode A/B/C | Launch `Auto_Vtb.exe` and wait for `psd2live` MCP on port `23871` |
+| `auto_vtb_open_psd` | Mode A/B/C | Focus Auto_Vtb and load 3× HD PSD (`Ctrl+Shift+O`); Mode C hands GUI directly to user |
+| `pipeline_rig_polish_standard` | Mode A/B | Standard MCP polish: chest-only `DeformBustChest`, monotonic skirt curve, delicate mouth lips |
+| `pipeline_prep_arm_hand_assets` | Mode B / 4A | Generalized arm segmentation (shoulder bulb, elbow gusset, conditional cuff sandwich) & 3-view hands |
+| `pipeline_rig_articulated_arms` | Mode B / 4B | Risk-profile-driven articulated arms, unified `PalmFlip`-aware wrist, `SIGNAL LOST` gate & 3-view 10-finger rig |
+| `auto_vtb_save_project_gui` | Mode A/B | Save portable `.psd2live` project via `Ctrl+Shift+S` |
+| `auto_vtb_export_gui` | Mode A/B | Export Cubism 5 model to directory via `Ctrl+Shift+G` |
+| `pipeline_rename_validate` | 5 | Clean ASCII rename, rewrite JSON refs, verify 0 leftovers & 4K RGBA atlas |
+| `pipeline_generate_vts_icon` | 6 | Render `512×512` `icon.png` + auto-bind `<ModelName>.vtube.json` |
+| `pipeline_vts_live_calibrate` | Mode B / 7B | Live VTS Public API (`ws://127.0.0.1:8001`) webcam calibration for L/R height & `AngleX` bounds |
+| `pipeline_inject_vts_hand_tracking` | Mode B / 7B | Inject `vts-webcam` (primary) or `mph-android` (backup) hand-tracking config into `.vtube.json` |
 | `pipeline_archive_project` | 7 | Archive editable `_3x_HD.psd`, `.cmo3`, `.psd2live.json`, repaired PNG layers & script |
 
 ---
@@ -129,41 +147,42 @@ See [mcp_config.example.json](./mcp_config.example.json) and add `live2d-pipelin
 
 ```text
 live2d-auto-pipeline/
-├── README.md                            # English documentation (default)
-├── README.zh-CN.md                      # Simplified Chinese documentation
-├── README.ja.md                         # Japanese documentation
-├── SKILL.md                             # Main Agent Skill specification (Phases 1–7)
-├── LICENSE                              # MIT License (for this skill & glue scripts)
-├── mcp_config.example.json              # Example MCP registration config
+├── README.md                                  # English documentation (default)
+├── README.zh-CN.md                            # Simplified Chinese documentation
+├── README.ja.md                               # Japanese documentation
+├── SKILL.md                                   # Main 3-Mode Agent Skill specification
+├── LICENSE                                    # MIT License
+├── mcp_config.example.json                    # Example MCP registration config
 ├── references/
-│   ├── layer_qa_checklist.md            # Phase 3 3× HD artwork QA & repair checklist
-│   └── psd2live_rig_playbook.md         # Phase 4 psd2live MCP rigging & physics playbook
+│   ├── layer_qa_checklist.md                  # Phase 3: 3× HD artwork QA & repair checklist
+│   └── psd2live_rig_playbook.md               # Phase 4: Mode A/B rigging, risk routing & QA playbook
 ├── resources/
-│   └── .gitkeep                         # RealESRGAN_x4plus_anime_6B.pth location (auto-downloaded)
+│   └── .gitkeep                               # RealESRGAN_x4plus_anime_6B.pth (auto-downloaded)
 └── scripts/
-    ├── live2d_pipeline_mcp.py           # Zero-dependency Stdio MCP server (11 tools)
-    ├── psd2live_mcp_client.py           # Streamable HTTP client for Auto_Vtb psd2live MCP
-    ├── step1_seethrough_split.py        # Phase 1: see-through layer splitting wrapper
-    ├── step2_psd_superres_3x.py         # Phase 2: GPU RealESRGAN 3× color-locked SR
-    ├── step4_auto_vtb_bridge.py         # Phase 4 & 7: Auto_Vtb CLI/GUI bridge & archival
-    ├── step5_rename_cubism_model.py     # Phase 5: Cubism 5 renaming & JSON/atlas validator
-    └── step6_generate_vts_icon.py       # Phase 6: VTube Studio icon + .vtube.json generator
+    ├── live2d_pipeline_mcp.py                 # Zero-dependency Stdio MCP server (20 tools)
+    ├── psd2live_mcp_client.py                 # Streamable HTTP client for Auto_Vtb psd2live MCP
+    ├── workspace_discovery.py                 # Portable cross-user environment & PSD2Live root discovery
+    ├── step1_seethrough_split.py              # Phase 1: see-through splitting wrapper
+    ├── step2_psd_superres_3x.py               # Phase 2: GPU RealESRGAN 3× color-locked SR
+    ├── step3b_detect_rig_risks.py             # Phase 3B (Mode B): Auto interference-risk detector
+    ├── step4_auto_vtb_bridge.py               # Phase 4 & 7: Auto_Vtb CLI/GUI/UIA bridge, E:-drive temp guard & archival
+    ├── step4a_prep_arm_hand_assets.py         # Phase 4A (Mode B): Generalized arm & 3-view hand prep
+    ├── step4b_articulated_arms_hands.py       # Phase 4B (Mode B): Risk-driven articulated arm & 10-finger rig
+    ├── step5_rename_cubism_model.py           # Phase 5: Cubism 5 renaming & JSON/atlas validator
+    ├── step6_generate_vts_icon.py             # Phase 6: VTube Studio icon + .vtube.json generator
+    ├── step7_vts_hand_tracking.py             # Phase 7B (Mode B): VTS webcam & Android tracking injector
+    └── step7b_vts_live_calibrate.py           # Phase 7B (Mode B): Live VTS WebSocket camera calibrator
 ```
 
 ---
 
-## 🙏 Acknowledgements & Upstream Credits
-
-This skill orchestrates and integrates the following open-source projects. Please support and respect the original licenses of each upstream repository:
+## 🙏 Acknowledgements & License
 
 | Project | Role in Pipeline | License |
 | :--- | :--- | :---: |
-| **[Auto_Vtb_beta (2.4 beta)](https://github.com/lTwTlol/Auto_Vtb_beta)** by `@lTwTlol` | Desktop Live2D auto-rigging, Cubism 5 export & local MCP runtime (tested on **2.4 beta**) | `GPL-3.0` |
-| **[psd2live](https://github.com/tsunehimatoi/psd2live)** by `@tsunehimatoi` | Parent project of Auto_Vtb — automated PSD-to-Live2D mesh/deformer/physics/animation engine | `GPL-3.0` |
-| **[see-through](https://github.com/shitagaki-lab/see-through)** by `shitagaki-lab` | Single-image anime character layer decomposition (LayerDiff3D + Marigold, SIGGRAPH 2026) | `Apache-2.0` |
-| **[Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN)** by `@xinntao` | `RealESRGAN_x4plus_anime_6B` neural super-resolution model | `BSD-3-Clause` |
+| **[Auto_Vtb_beta (2.4 beta)](https://github.com/lTwTlol/Auto_Vtb_beta)** (`@lTwTlol`) | Desktop Live2D auto-rigging, Cubism 5 export & local MCP runtime | `GPL-3.0` |
+| **[psd2live](https://github.com/tsunehimatoi/psd2live)** (`@tsunehimatoi`) | Parent project of Auto_Vtb — automated PSD-to-Live2D engine | `GPL-3.0` |
+| **[see-through](https://github.com/shitagaki-lab/see-through)** (`shitagaki-lab`) | Single-image anime character layer decomposition (SIGGRAPH 2026) | `Apache-2.0` |
+| **[Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN)** (`@xinntao`) | `RealESRGAN_x4plus_anime_6B` neural super-resolution model | `BSD-3-Clause` |
 
-## 📄 License
-
-The skill instructions, checklists, MCP bridge, and orchestration scripts in this repository are licensed under the **[MIT License](./LICENSE)**.  
-Upstream tools and model weights (`Auto_Vtb_beta`, `psd2live`, `see-through`, `Real-ESRGAN`) are not bundled in this repository and remain subject to their respective upstream licenses (`GPL-3.0`, `Apache-2.0`, `BSD-3-Clause`).
+This repository's skill instructions, references, MCP server, and glue scripts are licensed under the **[MIT License](./LICENSE)**. Upstream tools and model weights are not bundled and remain subject to their own licenses.

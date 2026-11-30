@@ -31,10 +31,302 @@ from PIL import Image, ImageDraw
 SCRIPT_DIR = osp.dirname(osp.abspath(__file__))
 sys.path.insert(0, SCRIPT_DIR)
 from psd2live_mcp_client import Psd2LiveMCP, is_port_open
+from workspace_discovery import (
+    discover_auto_vtb_dir,
+    discover_project_root,
+    discover_psd2live_agent_store,
+    discover_psd2live_data_dir,
+    discover_psd2live_tmp_dir,
+)
 
-AUTO_VTB_DIR = os.environ.get("AUTO_VTB_DIR", r"E:\live2d\Auto_Vtb_2.4_beta")
-AUTO_VTB_EXE = osp.join(AUTO_VTB_DIR, "Auto_Vtb.exe")
-AUTO_VTB_APP_DIR = osp.join(AUTO_VTB_DIR, "app")
+AUTO_VTB_DIR = discover_auto_vtb_dir() or os.environ.get("AUTO_VTB_DIR", "")
+AUTO_VTB_EXE = osp.join(AUTO_VTB_DIR, "Auto_Vtb.exe") if AUTO_VTB_DIR else ""
+AUTO_VTB_APP_DIR = osp.join(AUTO_VTB_DIR, "app") if AUTO_VTB_DIR else ""
+PSD2LIVE_DATA_DIR = discover_psd2live_data_dir()
+PSD2LIVE_AGENT_STORE = discover_psd2live_agent_store()
+PSD2LIVE_TMP_DIR = discover_psd2live_tmp_dir()
+AUTO_VTB_FALLBACK_PROJECTS_DIR = (
+    osp.join(AUTO_VTB_DIR, "projects") if AUTO_VTB_DIR else osp.join(discover_project_root(), "project")
+)
+AUTO_VTB_TMP_SUBDIR = ".auto_vtb_tmp"
+_TEMP_PREFIXES = ("psd2live-project-", "psd2live-cubism-", "psd2live-export-")
+
+
+def ensure_auto_vtb_cfg_workspace(
+    auto_vtb_dir: str = "",
+    agent_store_dir: str = "",
+    tmp_dir: str = "",
+) -> dict:
+    """Ensure `<AUTO_VTB_DIR>\\app\\Auto_Vtb.cfg` pins `-Dpsd2live.agent.store` and `-Djava.io.tmpdir`
+    inside the user's install root (`<WORKSPACE_ROOT>\\PSD2Live\\`) instead of `C:\\Users\\...\\AppData\\Local`."""
+    av_dir = osp.abspath(auto_vtb_dir or AUTO_VTB_DIR)
+    if not av_dir or not osp.isdir(av_dir):
+        return {"ok": False, "reason": "auto_vtb_dir_not_found"}
+    cfg_path = osp.join(av_dir, "app", "Auto_Vtb.cfg")
+    if not osp.isfile(cfg_path):
+        return {"ok": False, "reason": "cfg_not_found", "cfg_path": cfg_path}
+
+    store_dir = osp.abspath(agent_store_dir or discover_psd2live_agent_store())
+    shared_tmp = osp.abspath(tmp_dir or discover_psd2live_tmp_dir())
+    os.makedirs(store_dir, exist_ok=True)
+    os.makedirs(shared_tmp, exist_ok=True)
+
+    # Prefer portable $APPDIR-relative paths when PSD2Live lives as a sibling of Auto_Vtb
+    app_dir = osp.join(av_dir, "app")
+    ws_parent = osp.dirname(av_dir)
+    if osp.normcase(store_dir) == osp.normcase(osp.join(ws_parent, "PSD2Live", "agent-workspaces")):
+        store_opt = r"$APPDIR\..\..\PSD2Live\agent-workspaces"
+    else:
+        store_opt = store_dir
+    if osp.normcase(shared_tmp) == osp.normcase(osp.join(ws_parent, "PSD2Live", "tmp")):
+        tmp_opt = r"$APPDIR\..\..\PSD2Live\tmp"
+    else:
+        tmp_opt = shared_tmp
+
+    with open(cfg_path, "rb") as f:
+        raw = f.read()
+    eol = "\r\n" if b"\r\n" in raw else "\n"
+    lines = raw.decode("utf-8", errors="replace").splitlines()
+
+    filtered = [
+        ln for ln in lines
+        if not ln.startswith("java-options=-Dpsd2live.agent.store=")
+        and not ln.startswith("java-options=-Djava.io.tmpdir=")
+    ]
+    new_lines = filtered + [
+        f"java-options=-Dpsd2live.agent.store={store_opt}",
+        f"java-options=-Djava.io.tmpdir={tmp_opt}",
+    ]
+    updated_text = eol.join(new_lines) + eol
+    changed = updated_text.encode("utf-8") != raw
+    if changed:
+        with open(cfg_path, "wb") as f:
+            f.write(updated_text.encode("utf-8"))
+    return {
+        "ok": True,
+        "cfg_path": cfg_path,
+        "changed": changed,
+        "agent_store": store_dir,
+        "agent_store_opt": store_opt,
+        "tmp_dir": shared_tmp,
+        "tmp_dir_opt": tmp_opt,
+    }
+
+
+# ---------------------------------------------------------------------------
+# 0. Unified Per-Model Project Subfolder & Zero-C:-Drive Temp Isolation
+# ---------------------------------------------------------------------------
+def _is_unsafe_temp_or_agent_path(path: str) -> bool:
+    """Return True if path points into C:\\Users\\...\\AppData/Temp or agent internal dirs."""
+    if not path:
+        return True
+    norm = osp.abspath(path).replace("/", "\\").lower()
+    sys_temp = osp.abspath(os.environ.get("LOCALAPPDATA", r"C:\Users")).replace("/", "\\").lower()
+    if "\\appdata\\local\\temp" in norm or "\\.gemini\\" in norm or "\\temp\\psd2live-" in norm:
+        return True
+    if norm.startswith(osp.join(sys_temp, "temp")):
+        return True
+    return False
+
+
+def resolve_project_dir(project_dir: str = "", source_path: str = "") -> str:
+    """Resolve the unified per-model `<CHAR_DIR>\\project` folder on the model's data drive.
+
+    Never resolves into Windows `%TEMP%` or agent internal `.gemini` folders on `C:`.
+    """
+    cand = ""
+    if project_dir:
+        p = osp.abspath(project_dir)
+        base = osp.basename(p).lower()
+        if base == "project":
+            cand = p
+        elif base == AUTO_VTB_TMP_SUBDIR.lower():
+            cand = osp.dirname(p)
+        else:
+            cand = osp.join(p, "project")
+    elif source_path:
+        sp = osp.abspath(source_path)
+        cur = sp if osp.isdir(sp) else osp.dirname(sp)
+        # Walk up up to 4 levels to find an existing `project` or sibling `work` folder
+        probe = cur
+        for _ in range(4):
+            b = osp.basename(probe).lower()
+            if b == "project":
+                cand = probe
+                break
+            if b == "work":
+                cand = osp.join(osp.dirname(probe), "project")
+                break
+            if osp.isdir(osp.join(probe, "project")):
+                cand = osp.join(probe, "project")
+                break
+            parent = osp.dirname(probe)
+            if parent == probe:
+                break
+            probe = parent
+        if not cand:
+            cand = osp.join(cur, "project")
+
+    if not cand or _is_unsafe_temp_or_agent_path(cand):
+        cand = AUTO_VTB_FALLBACK_PROJECTS_DIR
+
+    os.makedirs(cand, exist_ok=True)
+    return cand
+
+
+def resolve_auto_vtb_tmp_dir(project_dir: str = "", source_path: str = "") -> str:
+    """Return `<CHAR_DIR>\\project\\.auto_vtb_tmp` so Auto_Vtb NEVER unpacks multi-GB projects to C:."""
+    proj = resolve_project_dir(project_dir=project_dir, source_path=source_path)
+    tmp_dir = osp.join(proj, AUTO_VTB_TMP_SUBDIR)
+    os.makedirs(tmp_dir, exist_ok=True)
+    return tmp_dir
+
+
+def ensure_psd_in_project_dir(psd_path: str, project_dir: str = "") -> tuple[str, str, bool]:
+    """Guarantee the PSD opened in Auto_Vtb lives inside `<CHAR_DIR>\\project\\`.
+
+    Because Auto_Vtb's default save option ('PSD 同目录') writes `.psd2live` next to the opened PSD,
+    keeping the working 3x HD PSD inside `<CHAR_DIR>\\project\\` ensures both Auto_Vtb saves and
+    `.auto_vtb_tmp` staging stay cleanly inside the current model's subfolder (never on C:).
+    """
+    src = osp.abspath(psd_path)
+    if not osp.isfile(src):
+        raise FileNotFoundError(f"PSD not found: {src}")
+    proj = resolve_project_dir(project_dir=project_dir, source_path=src)
+    dst = osp.join(proj, osp.basename(src))
+    if osp.normcase(osp.abspath(src)) == osp.normcase(osp.abspath(dst)):
+        return src, proj, False
+    # Copy into `<CHAR_DIR>\\project\\` if missing or newer/different size
+    need_copy = (
+        not osp.isfile(dst)
+        or osp.getsize(dst) != osp.getsize(src)
+        or osp.getmtime(src) > osp.getmtime(dst) + 1.0
+    )
+    if need_copy:
+        shutil.copy2(src, dst)
+    return dst, proj, need_copy
+
+
+def _is_auto_vtb_process_running() -> bool:
+    try:
+        p = subprocess.run(
+            ["tasklist", "/FI", "IMAGENAME eq Auto_Vtb.exe", "/NH"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=10,
+        )
+        return "auto_vtb.exe" in (p.stdout or "").lower()
+    except Exception:
+        return is_port_open("127.0.0.1", 23871)
+
+
+def _dir_size_bytes(path: str) -> int:
+    total = 0
+    for root, _, files in os.walk(path):
+        for fn in files:
+            try:
+                total += osp.getsize(osp.join(root, fn))
+            except OSError:
+                pass
+    return total
+
+
+def cleanup_auto_vtb_temp(
+    project_dirs: list[str] | None = None,
+    include_system_temp: bool = True,
+) -> dict:
+    """Safely remove stale `psd2live-*` temp directories from model `.auto_vtb_tmp` and system `%TEMP%`.
+
+    When Auto_Vtb is NOT running, removes all `psd2live-*` directories.
+    When Auto_Vtb IS running, preserves the single most recently modified `psd2live-project-*` dir
+    and skips any locked folders so the active GUI session is never disrupted.
+    """
+    running = _is_auto_vtb_process_running()
+    scan_roots = []
+    if include_system_temp:
+        sys_tmp = os.environ.get("LOCALAPPDATA", "")
+        if sys_tmp:
+            scan_roots.append(osp.join(sys_tmp, "Temp"))
+        for env_k in ("TEMP", "TMP"):
+            v = os.environ.get(env_k, "")
+            if v and osp.isdir(v):
+                scan_roots.append(v)
+
+    for pd in (project_dirs or []):
+        if pd:
+            proj = resolve_project_dir(project_dir=pd)
+            scan_roots.append(osp.join(proj, AUTO_VTB_TMP_SUBDIR))
+            scan_roots.append(proj)
+    if PSD2LIVE_TMP_DIR and osp.isdir(PSD2LIVE_TMP_DIR):
+        scan_roots.append(PSD2LIVE_TMP_DIR)
+
+    # Deduplicate roots preserving order
+    uniq_roots = []
+    seen = set()
+    for r in scan_roots:
+        if not r or not osp.isdir(r):
+            continue
+        k = osp.normcase(osp.abspath(r))
+        if k not in seen:
+            seen.add(k)
+            uniq_roots.append(osp.abspath(r))
+
+    # Collect matching candidate dirs
+    cands = []
+    for root in uniq_roots:
+        try:
+            for entry in os.scandir(root):
+                if entry.is_dir() and entry.name.startswith(_TEMP_PREFIXES):
+                    try:
+                        mtime = entry.stat().st_mtime
+                    except OSError:
+                        mtime = 0.0
+                    cands.append((entry.path, entry.name, mtime))
+        except OSError:
+            continue
+
+    # If Auto_Vtb is active, keep the newest psd2live-project-* dir untouched
+    protected = set()
+    if running:
+        proj_cands = [c for c in cands if c[1].startswith("psd2live-project-")]
+        if proj_cands:
+            newest = max(proj_cands, key=lambda x: x[2])
+            protected.add(osp.normcase(newest[0]))
+
+    removed = []
+    skipped = []
+    freed_bytes = 0
+    for full_path, name, _ in cands:
+        if osp.normcase(full_path) in protected:
+            skipped.append({"path": full_path, "reason": "active_auto_vtb_session"})
+            continue
+        sz = _dir_size_bytes(full_path)
+        try:
+            shutil.rmtree(full_path)
+            removed.append({"path": full_path, "freed_mb": round(sz / (1024 * 1024), 2)})
+            freed_bytes += sz
+        except Exception as e:
+            skipped.append({"path": full_path, "reason": f"locked_or_error: {e}"})
+
+    agent_store_mb = (
+        round(_dir_size_bytes(PSD2LIVE_AGENT_STORE) / (1024 * 1024), 2)
+        if PSD2LIVE_AGENT_STORE and osp.isdir(PSD2LIVE_AGENT_STORE)
+        else 0.0
+    )
+    return {
+        "ok": True,
+        "auto_vtb_running": running,
+        "scanned_roots": uniq_roots,
+        "removed_count": len(removed),
+        "skipped_count": len(skipped),
+        "freed_mb": round(freed_bytes / (1024 * 1024), 2),
+        "psd2live_agent_store": PSD2LIVE_AGENT_STORE,
+        "psd2live_agent_store_mb": agent_store_mb,
+        "removed": removed[:30],
+        "skipped": skipped[:20],
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -61,6 +353,7 @@ def run_headless_export(
     no_motions: bool = False,
     no_expressions: bool = False,
     no_physics: bool = False,
+    project_dir: str = "",
 ):
     input_psd = osp.abspath(input_psd)
     output_dir = osp.abspath(output_dir)
@@ -68,11 +361,18 @@ def run_headless_export(
         raise FileNotFoundError(f"Input PSD not found: {input_psd}")
     os.makedirs(output_dir, exist_ok=True)
 
+    base_tmp = resolve_auto_vtb_tmp_dir(project_dir=project_dir, source_path=input_psd)
+    run_tmp = osp.join(base_tmp, f"headless_{os.getpid()}_{int(time.time())}")
+    os.makedirs(run_tmp, exist_ok=True)
+
     java_exe = find_java_exe()
+    os.makedirs(PSD2LIVE_AGENT_STORE, exist_ok=True)
     cmd = [
         java_exe,
         "-Xmx8g",
         "-Dfile.encoding=UTF-8",
+        f"-Dpsd2live.agent.store={PSD2LIVE_AGENT_STORE}",
+        f"-Djava.io.tmpdir={run_tmp}",
         f"-Dskiko.library.path={AUTO_VTB_APP_DIR}",
         "-cp",
         osp.join(AUTO_VTB_APP_DIR, "*"),
@@ -99,8 +399,23 @@ def run_headless_export(
     if no_physics:
         cmd.append("--no-physics")
 
+    env = os.environ.copy()
+    env["TMP"] = run_tmp
+    env["TEMP"] = run_tmp
+
     t0 = time.time()
-    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
+    try:
+        proc = subprocess.run(
+            cmd,
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=300,
+        )
+    finally:
+        shutil.rmtree(run_tmp, ignore_errors=True)
     elapsed = round(time.time() - t0, 2)
 
     exported = sorted(
@@ -119,6 +434,7 @@ def run_headless_export(
         "elapsed_seconds": elapsed,
         "input_psd": input_psd,
         "output_dir": output_dir,
+        "tmp_root": base_tmp,
         "exported_count": len(exported),
         "exported_files": exported,
         "stderr_tail": proc.stderr[-1000:] if proc.stderr else "",
@@ -131,13 +447,63 @@ def run_headless_export(
 # ---------------------------------------------------------------------------
 # 2. Launch Auto_Vtb GUI & Wait for psd2live MCP
 # ---------------------------------------------------------------------------
-def launch_auto_vtb(wait_timeout: int = 45, port: int = 23871) -> dict:
-    already_running = is_port_open("127.0.0.1", port)
+def launch_auto_vtb(
+    wait_timeout: int = 45,
+    port: int = 23871,
+    project_dir: str = "",
+    clean_stale_tmp: bool = True,
+    restart_if_running: bool = False,
+) -> dict:
+    proj_dir = resolve_project_dir(project_dir=project_dir)
+    tmp_dir = osp.join(proj_dir, AUTO_VTB_TMP_SUBDIR)
+    os.makedirs(tmp_dir, exist_ok=True)
+
+    already_running = is_port_open("127.0.0.1", port) or _is_auto_vtb_process_running()
+    if already_running and restart_if_running:
+        subprocess.run(
+            ["taskkill", "/IM", "Auto_Vtb.exe", "/F"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        t_wait = time.time() + 8.0
+        while time.time() < t_wait:
+            if not is_port_open("127.0.0.1", port) and not _is_auto_vtb_process_running():
+                break
+            time.sleep(0.5)
+        already_running = False
+
+    cleanup_res = None
     if not already_running:
+        if clean_stale_tmp:
+            cleanup_res = cleanup_auto_vtb_temp(project_dirs=[proj_dir], include_system_temp=True)
         if not osp.isfile(AUTO_VTB_EXE):
             raise FileNotFoundError(f"Auto_Vtb.exe not found: {AUTO_VTB_EXE}")
+
+        # Permanently pin Auto_Vtb.cfg's -Dpsd2live.agent.store and -Djava.io.tmpdir inside <WORKSPACE_ROOT>\PSD2Live\
+        ensure_auto_vtb_cfg_workspace(AUTO_VTB_DIR, PSD2LIVE_AGENT_STORE, PSD2LIVE_TMP_DIR)
+
+        env = os.environ.copy()
+        # Windows OpenJDK resolves java.io.tmpdir via GetTempPathW() -> TMP / TEMP (native UTF-16).
+        # Redirecting TMP/TEMP into `<CHAR_DIR>\project\.auto_vtb_tmp` prevents C: drive bloat!
+        env["TMP"] = tmp_dir
+        env["TEMP"] = tmp_dir
+        env["PSD2LIVE_DATA_DIR"] = PSD2LIVE_DATA_DIR
+        env["PSD2LIVE_AGENT_STORE"] = PSD2LIVE_AGENT_STORE
+        with open(osp.join(tmp_dir, ".active_tmp_owner.json"), "w", encoding="utf-8") as f:
+            json.dump(
+                {
+                    "project_dir": proj_dir,
+                    "tmp_dir": tmp_dir,
+                    "launched_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+                },
+                f,
+                indent=2,
+                ensure_ascii=False,
+            )
+
         creation_flags = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
-        subprocess.Popen([AUTO_VTB_EXE], cwd=AUTO_VTB_DIR, creationflags=creation_flags)
+        subprocess.Popen([AUTO_VTB_EXE], cwd=proj_dir, env=env, creationflags=creation_flags)
 
     deadline = time.time() + wait_timeout
     last_err = ""
@@ -150,12 +516,20 @@ def launch_auto_vtb(wait_timeout: int = 45, port: int = 23871) -> dict:
                     "ok": True,
                     "already_running": already_running,
                     "port": port,
+                    "project_dir": proj_dir,
+                    "tmp_dir": tmp_dir,
+                    "cleaned_stale_mb": cleanup_res["freed_mb"] if cleanup_res else 0.0,
                     "state": state,
                 }
             except Exception as e:
                 last_err = str(e)
         time.sleep(1.0)
-    return {"ok": False, "error": f"Timed out waiting for Auto_Vtb MCP on port {port}: {last_err}"}
+    return {
+        "ok": False,
+        "project_dir": proj_dir,
+        "tmp_dir": tmp_dir,
+        "error": f"Timed out waiting for Auto_Vtb MCP on port {port}: {last_err}",
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -197,12 +571,171 @@ def _run_ps_uia(script: str, timeout: int = 45) -> tuple[int, str, str]:
     return proc.returncode, proc.stdout.strip(), proc.stderr.strip()
 
 
-def open_psd_in_gui(psd_path: str, wait_timeout: int = 90) -> dict:
-    psd_path = osp.abspath(psd_path)
-    if not osp.isfile(psd_path):
-        raise FileNotFoundError(f"PSD not found: {psd_path}")
+def _uia_focus_and_drive_dialog(
+    hwnd: int,
+    hotkey: str,
+    target_path: str,
+    is_folder_dialog: bool = False,
+    timeout: int = 35,
+) -> tuple[int, str, str]:
+    """Focus Auto_Vtb reliably (with AttachThreadInput unlock), send hotkey, wait for
+    Windows File/Folder dialog (#32770), fill the path via UIA ValuePattern (clipboard fallback),
+    and confirm cleanly."""
+    escaped = target_path.replace("'", "''")
+    folder_flag = "$true" if is_folder_dialog else "$false"
+    ps = f"""
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class Win32UiaFocus {{
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+    [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+    [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hWnd);
+    public static void ForceFocus(IntPtr hWnd) {{
+        uint cur = GetCurrentThreadId();
+        IntPtr fg = GetForegroundWindow();
+        uint dummy;
+        uint fgTid = fg != IntPtr.Zero ? GetWindowThreadProcessId(fg, out dummy) : 0;
+        uint tgtTid = GetWindowThreadProcessId(hWnd, out dummy);
+        if (fgTid != 0 && fgTid != cur) AttachThreadInput(cur, fgTid, true);
+        if (tgtTid != 0 && tgtTid != cur) AttachThreadInput(cur, tgtTid, true);
+        ShowWindow(hWnd, 9);
+        BringWindowToTop(hWnd);
+        SetForegroundWindow(hWnd);
+        if (tgtTid != 0 && tgtTid != cur) AttachThreadInput(cur, tgtTid, false);
+        if (fgTid != 0 && fgTid != cur) AttachThreadInput(cur, fgTid, false);
+    }}
+}}
+"@
+$hwnd = [IntPtr]{int(hwnd)}
+$target = '{escaped}'
+$isFolder = {folder_flag}
+[Win32UiaFocus]::ForceFocus($hwnd)
+Start-Sleep -Milliseconds 350
+[System.Windows.Forms.Clipboard]::SetText($target)
+[System.Windows.Forms.SendKeys]::SendWait('{hotkey}')
 
-    launch_res = launch_auto_vtb()
+# Wait up to 4.5s for a native Win32 File/Folder dialog (#32770) to appear
+$root = [System.Windows.Automation.AutomationElement]::RootElement
+$dlgCond = New-Object System.Windows.Automation.PropertyCondition(
+    [System.Windows.Automation.AutomationElement]::ClassNameProperty, "#32770"
+)
+$dlg = $null
+for ($i = 0; $i -lt 30; $i++) {{
+    Start-Sleep -Milliseconds 150
+    $dlg = $root.FindFirst([System.Windows.Automation.TreeScope]::Children, $dlgCond)
+    if ($dlg -ne $null) {{ break }}
+}}
+
+if ($dlg -ne $null) {{
+    # Try direct UIA ValuePattern on Filename / Folder Edit box (AutomationId 1148 or 1152)
+    $filled = $false
+    foreach ($aid in @("1148", "1152")) {{
+        $c1 = New-Object System.Windows.Automation.PropertyCondition(
+            [System.Windows.Automation.AutomationElement]::AutomationIdProperty, $aid
+        )
+        $c2 = New-Object System.Windows.Automation.PropertyCondition(
+            [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+            [System.Windows.Automation.ControlType]::Edit
+        )
+        $edit = $dlg.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
+            (New-Object System.Windows.Automation.AndCondition($c1, $c2)))
+        if ($edit -ne $null) {{
+            $vp = $null
+            if ($edit.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$vp)) {{
+                $vp.SetValue($target)
+                $filled = $true
+                break
+            }}
+        }}
+    }}
+    if (-not $filled) {{
+        [System.Windows.Forms.SendKeys]::SendWait('^v')
+    }}
+    Start-Sleep -Milliseconds 250
+    # Click primary confirm button (AutomationId "1") or press Enter
+    $btnCond = New-Object System.Windows.Automation.PropertyCondition(
+        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, "1"
+    )
+    $btn = $dlg.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $btnCond)
+    if ($btn -ne $null) {{
+        $ip = $null
+        if ($btn.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$ip)) {{
+            $ip.Invoke()
+            if ($isFolder) {{
+                Start-Sleep -Milliseconds 400
+                # Modern Vista folder dialog may navigate on first click, confirm on second
+                $dlg2 = $root.FindFirst([System.Windows.Automation.TreeScope]::Children, $dlgCond)
+                if ($dlg2 -ne $null) {{
+                    $btn2 = $dlg2.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $btnCond)
+                    if ($btn2 -ne $null) {{
+                        $ip2 = $null
+                        if ($btn2.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$ip2)) {{
+                            $ip2.Invoke()
+                        }}
+                    }}
+                }}
+            }}
+            Write-Output 'UIA_DIALOG_CONFIRMED'
+            exit 0
+        }}
+    }}
+    [System.Windows.Forms.SendKeys]::SendWait('{{ENTER}}')
+    if ($isFolder) {{
+        Start-Sleep -Milliseconds 350
+        [System.Windows.Forms.SendKeys]::SendWait('{{ENTER}}')
+    }}
+    Write-Output 'UIA_DIALOG_ENTER'
+    exit 0
+}} else {{
+    # Fallback for non-standard/Compose file pickers
+    Start-Sleep -Milliseconds 800
+    [System.Windows.Forms.SendKeys]::SendWait('^v')
+    Start-Sleep -Milliseconds 250
+    [System.Windows.Forms.SendKeys]::SendWait('{{ENTER}}')
+    if ($isFolder) {{
+        Start-Sleep -Milliseconds 350
+        [System.Windows.Forms.SendKeys]::SendWait('{{ENTER}}')
+    }}
+    Write-Output 'FALLBACK_SENDKEYS'
+    exit 0
+}}
+"""
+    return _run_ps_uia(ps, timeout=timeout)
+
+
+def open_project_in_gui(
+    file_path: str,
+    wait_timeout: int = 90,
+    project_dir: str = "",
+    restart_if_running: bool = False,
+) -> dict:
+    """Open either a `.psd2live` portable project (Ctrl+O) OR a `.psd` file (Ctrl+Shift+O) in Auto_Vtb GUI.
+
+    - For `.psd`: ensures the PSD is staged inside `<CHAR_DIR>\\project\\` so 'PSD 同目录' never hits C:.
+    - For `.psd2live`: opens directly with TMP/TEMP isolated in `<CHAR_DIR>\\project\\.auto_vtb_tmp`.
+    """
+    raw_path = osp.abspath(file_path)
+    if not osp.isfile(raw_path):
+        raise FileNotFoundError(f"Project/PSD file not found: {raw_path}")
+
+    is_psd2live = raw_path.lower().endswith(".psd2live")
+    if is_psd2live:
+        proj_dir = resolve_project_dir(project_dir=project_dir, source_path=raw_path)
+        target_path = raw_path
+        copied_to_project = False
+        hotkey = "^o"
+    else:
+        target_path, proj_dir, copied_to_project = ensure_psd_in_project_dir(raw_path, project_dir=project_dir)
+        hotkey = "^+o"
+
+    launch_res = launch_auto_vtb(project_dir=proj_dir, restart_if_running=restart_if_running)
     if not launch_res.get("ok"):
         return launch_res
 
@@ -210,11 +743,15 @@ def open_psd_in_gui(psd_path: str, wait_timeout: int = 90) -> dict:
     if not hwnd:
         return {
             "ok": False,
+            "file_path": target_path,
+            "project_dir": proj_dir,
+            "tmp_dir": launch_res.get("tmp_dir", ""),
+            "copied_to_project": copied_to_project,
             "error": (
                 "Auto_Vtb MCP is active, but the current process runs in an isolated non-interactive "
                 "Windows desktop station (EnumWindows sees 0 desktop windows). "
-                "Use `headless-export` for 100% zero-GUI automation, or call this tool from the "
-                "registered `live2d-pipeline` MCP server running in the user desktop session."
+                f"Call `live2d-pipeline.project_open` from the desktop-session MCP server, or press "
+                f"{'Ctrl+O' if is_psd2live else 'Ctrl+Shift+O'} in Auto_Vtb and open: {target_path}"
             ),
         }
 
@@ -222,36 +759,11 @@ def open_psd_in_gui(psd_path: str, wait_timeout: int = 90) -> dict:
     before_state = mcp.call("project_get_state")
     before_rev = before_state.get("revisionId")
 
-    # Use STA PowerShell + SendKeys + Windows Clipboard for exact Unicode path entry into FileDialog
-    escaped_path = psd_path.replace("'", "''")
-    ps = f"""
-Add-Type -AssemblyName System.Windows.Forms
-Add-Type @"
-using System;
-using System.Runtime.InteropServices;
-public class Win32Focus {{
-    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
-    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
-}}
-"@
-$hwnd = [IntPtr]{int(hwnd)}
-[Win32Focus]::ShowWindow($hwnd, 9) | Out-Null
-[Win32Focus]::SetForegroundWindow($hwnd) | Out-Null
-Start-Sleep -Milliseconds 350
-[System.Windows.Forms.Clipboard]::SetText('{escaped_path}')
-[System.Windows.Forms.SendKeys]::SendWait('^+o')
-Start-Sleep -Milliseconds 1200
-[System.Windows.Forms.SendKeys]::SendWait('^v')
-Start-Sleep -Milliseconds 250
-[System.Windows.Forms.SendKeys]::SendWait('{{ENTER}}')
-Write-Output 'SENT_OPEN_PSD'
-"""
-    rc, out, err = _run_ps_uia(ps, timeout=30)
+    rc, out, err = _uia_focus_and_drive_dialog(hwnd, hotkey=hotkey, target_path=target_path, is_folder_dialog=False)
     if rc != 0:
-        return {"ok": False, "error": f"UI automation failed: {err or out}"}
+        return {"ok": False, "file_path": target_path, "error": f"UI automation failed: {err or out}"}
 
-    # Poll psd2live MCP until new PSD is loaded and auto-rigging finishes (busy == False)
-    target_name = osp.basename(psd_path)
+    target_name = osp.basename(target_path)
     deadline = time.time() + wait_timeout
     saw_change = False
     while time.time() < deadline:
@@ -263,8 +775,42 @@ Write-Output 'SENT_OPEN_PSD'
         if st.get("revisionId") != before_rev or st.get("inputName") == target_name:
             saw_change = True
         if saw_change and st.get("loaded") and not st.get("busy"):
-            return {"ok": True, "state": st}
-    return {"ok": False, "error": f"Timed out waiting for '{target_name}' to finish loading in Auto_Vtb."}
+            return {
+                "ok": True,
+                "mode": "psd2live" if is_psd2live else "psd",
+                "file_path": target_path,
+                "staged_psd": target_path,
+                "project_dir": proj_dir,
+                "tmp_dir": launch_res.get("tmp_dir", ""),
+                "copied_to_project": copied_to_project,
+                "uia_result": out,
+                "state": st,
+            }
+    return {
+        "ok": False,
+        "file_path": target_path,
+        "project_dir": proj_dir,
+        "tmp_dir": launch_res.get("tmp_dir", ""),
+        "uia_result": out,
+        "error": (
+            f"Timed out waiting for '{target_name}' to finish loading in Auto_Vtb. "
+            f"Please press {'Ctrl+O' if is_psd2live else 'Ctrl+Shift+O'} in Auto_Vtb and open: {target_path}"
+        ),
+    }
+
+
+def open_psd_in_gui(
+    psd_path: str,
+    wait_timeout: int = 90,
+    project_dir: str = "",
+    restart_if_running: bool = False,
+) -> dict:
+    return open_project_in_gui(
+        file_path=psd_path,
+        wait_timeout=wait_timeout,
+        project_dir=project_dir,
+        restart_if_running=restart_if_running,
+    )
 
 
 def export_model_in_gui(output_dir: str, wait_timeout: int = 120) -> dict:
@@ -280,40 +826,13 @@ def export_model_in_gui(output_dir: str, wait_timeout: int = 120) -> dict:
             "ok": False,
             "error": (
                 "Cannot focus Auto_Vtb window from an isolated non-interactive desktop station. "
-                "Use `headless-export` for zero-GUI export or invoke via the desktop-session MCP server."
+                "Call `live2d-pipeline.project_export` via the desktop-session MCP server, or press Ctrl+Shift+G."
             ),
         }
 
     mcp = Psd2LiveMCP()
     t_start = time.time()
-    escaped_dir = output_dir.replace("'", "''")
-    ps = f"""
-Add-Type -AssemblyName System.Windows.Forms
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-Add-Type @"
-using System;
-using System.Runtime.InteropServices;
-public class Win32Focus2 {{
-    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
-    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
-}}
-"@
-$hwnd = [IntPtr]{int(hwnd)}
-[Win32Focus2]::ShowWindow($hwnd, 9) | Out-Null
-[Win32Focus2]::SetForegroundWindow($hwnd) | Out-Null
-Start-Sleep -Milliseconds 350
-[System.Windows.Forms.Clipboard]::SetText('{escaped_dir}')
-[System.Windows.Forms.SendKeys]::SendWait('^+g')
-Start-Sleep -Milliseconds 1500
-# Focus folder Edit box in Windows FolderBrowserDialog (Alt+F or direct Edit in modern dialog)
-[System.Windows.Forms.SendKeys]::SendWait('^v')
-Start-Sleep -Milliseconds 300
-[System.Windows.Forms.SendKeys]::SendWait('{{ENTER}}')
-Start-Sleep -Milliseconds 350
-[System.Windows.Forms.SendKeys]::SendWait('{{ENTER}}')
-Write-Output 'SENT_EXPORT_TO'
-"""
-    rc, out, err = _run_ps_uia(ps, timeout=30)
+    rc, out, err = _uia_focus_and_drive_dialog(hwnd, hotkey="^+g", target_path=output_dir, is_folder_dialog=True)
     if rc != 0:
         return {"ok": False, "error": f"UI automation failed: {err or out}"}
 
@@ -326,17 +845,38 @@ Write-Output 'SENT_EXPORT_TO'
             try:
                 st = mcp.call("project_get_state")
                 if not st.get("busy"):
-                    return {"ok": True, "output_dir": output_dir, "model3": model3s[0], "state": st}
+                    return {"ok": True, "output_dir": output_dir, "model3": model3s[0], "uia_result": out, "state": st}
             except Exception:
-                return {"ok": True, "output_dir": output_dir, "model3": model3s[0]}
-    return {"ok": False, "error": f"Timed out waiting for Cubism export in {output_dir}."}
+                return {"ok": True, "output_dir": output_dir, "model3": model3s[0], "uia_result": out}
+    return {"ok": False, "uia_result": out, "error": f"Timed out waiting for Cubism export in {output_dir}."}
 
 
-def save_project_in_gui(project_file: str, wait_timeout: int = 90) -> dict:
-    """Focus Auto_Vtb GUI and trigger Ctrl+Shift+S (Save Project As) to save portable .psd2live."""
+def save_project_in_gui(
+    project_file: str = "",
+    wait_timeout: int = 90,
+    project_dir: str = "",
+    model_name: str = "",
+) -> dict:
+    """Focus Auto_Vtb GUI and trigger Ctrl+Shift+S (Save Project As) to save portable .psd2live.
+
+    Enforces saving inside `<CHAR_DIR>\\project\\<ModelName>.psd2live` and refuses C: temp/agent paths.
+    """
+    if not project_file:
+        if not project_dir or not model_name:
+            raise ValueError("Provide either project_file or both project_dir and model_name.")
+        proj_dir = resolve_project_dir(project_dir=project_dir)
+        project_file = osp.join(proj_dir, f"{model_name}.psd2live")
     project_file = osp.abspath(project_file)
     if not project_file.lower().endswith(".psd2live"):
         project_file += ".psd2live"
+    if _is_unsafe_temp_or_agent_path(project_file):
+        return {
+            "ok": False,
+            "error": (
+                f"Refusing to save .psd2live into system temp / agent directory on C:: {project_file}. "
+                "Save inside <CHAR_DIR>\\project\\<ModelName>.psd2live instead."
+            ),
+        }
     os.makedirs(osp.dirname(project_file), exist_ok=True)
 
     if not is_port_open("127.0.0.1", 23871):
@@ -727,13 +1267,23 @@ def main():
     p_hl.add_argument("--body-strength", type=float, default=1.0)
     p_hl.add_argument("--mesh-spacing", type=int, default=None)
     p_hl.add_argument("--no-cmo3", action="store_true")
+    p_hl.add_argument("--project-dir", default="")
 
-    p_la = sub.add_parser("launch", help="Launch Auto_Vtb.exe and wait for psd2live MCP.")
+    p_la = sub.add_parser("launch", help="Launch Auto_Vtb.exe with per-model E:-drive temp dir and wait for MCP.")
     p_la.add_argument("--wait-timeout", type=int, default=45)
+    p_la.add_argument("--project-dir", default="")
+    p_la.add_argument("--no-clean-stale", action="store_true")
+    p_la.add_argument("--restart", action="store_true")
 
-    p_op = sub.add_parser("open-psd", help="Focus/launch Auto_Vtb and open PSD via Ctrl+Shift+O.")
+    p_op = sub.add_parser("open-psd", help="Stage PSD into <CHAR_DIR>\\project\\, launch/focus Auto_Vtb, and open via Ctrl+Shift+O.")
     p_op.add_argument("--psd", required=True)
+    p_op.add_argument("--project-dir", default="")
+    p_op.add_argument("--restart", action="store_true")
     p_op.add_argument("--wait-timeout", type=int, default=90)
+
+    p_cl = sub.add_parser("cleanup-temp", help="Safely clean stale psd2live-* temp folders on C: and model project folders.")
+    p_cl.add_argument("--project-dir", action="append", default=[])
+    p_cl.add_argument("--skip-system-temp", action="store_true")
 
     p_ex = sub.add_parser("export-gui", help="Focus Auto_Vtb and export to folder via Ctrl+Shift+G.")
     p_ex.add_argument("--output-dir", required=True)
@@ -750,7 +1300,9 @@ def main():
     p_rb.add_argument("--size", type=int, default=1024)
 
     p_sp = sub.add_parser("save-project-gui", help="Focus Auto_Vtb and save portable .psd2live via Ctrl+Shift+S.")
-    p_sp.add_argument("--project-file", required=True)
+    p_sp.add_argument("--project-file", default="")
+    p_sp.add_argument("--project-dir", default="")
+    p_sp.add_argument("--model-name", default="")
     p_sp.add_argument("--wait-timeout", type=int, default=90)
 
     p_ar = sub.add_parser("archive-project", help="Archive all editable project files (.cmo3, 3x HD PSD, layers, script).")
@@ -772,11 +1324,27 @@ def main():
             body_strength=args.body_strength,
             mesh_spacing=args.mesh_spacing,
             no_cmo3=args.no_cmo3,
+            project_dir=args.project_dir,
         )
     elif args.cmd == "launch":
-        res = launch_auto_vtb(wait_timeout=args.wait_timeout)
+        res = launch_auto_vtb(
+            wait_timeout=args.wait_timeout,
+            project_dir=args.project_dir,
+            clean_stale_tmp=not args.no_clean_stale,
+            restart_if_running=args.restart,
+        )
     elif args.cmd == "open-psd":
-        res = open_psd_in_gui(args.psd, wait_timeout=args.wait_timeout)
+        res = open_psd_in_gui(
+            args.psd,
+            wait_timeout=args.wait_timeout,
+            project_dir=args.project_dir,
+            restart_if_running=args.restart,
+        )
+    elif args.cmd == "cleanup-temp":
+        res = cleanup_auto_vtb_temp(
+            project_dirs=args.project_dir,
+            include_system_temp=not args.skip_system_temp,
+        )
     elif args.cmd == "export-gui":
         res = export_model_in_gui(args.output_dir, wait_timeout=args.wait_timeout)
     elif args.cmd == "polish":
@@ -788,7 +1356,12 @@ def main():
     elif args.cmd == "render-bust-psd":
         res = render_bust_from_psd(args.input_psd, args.output_png, size=args.size)
     elif args.cmd == "save-project-gui":
-        res = save_project_in_gui(args.project_file, wait_timeout=args.wait_timeout)
+        res = save_project_in_gui(
+            project_file=args.project_file,
+            wait_timeout=args.wait_timeout,
+            project_dir=args.project_dir,
+            model_name=args.model_name,
+        )
     elif args.cmd == "archive-project":
         res = archive_project_files(
             project_dir=args.project_dir,

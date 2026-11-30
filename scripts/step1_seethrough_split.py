@@ -16,7 +16,11 @@ import sys
 import time
 import torch
 
-DEFAULT_REPO_ROOT = os.environ.get("SEETHROUGH_DIR", r"E:\live2d\see-through")
+SCRIPT_DIR = osp.dirname(osp.abspath(__file__))
+sys.path.insert(0, SCRIPT_DIR)
+from workspace_discovery import discover_seethrough_dir
+
+DEFAULT_REPO_ROOT = discover_seethrough_dir() or os.environ.get("SEETHROUGH_DIR", "")
 
 
 def parse_args():
@@ -47,6 +51,12 @@ def main():
     if not osp.isdir(repo_root):
         raise FileNotFoundError(f"see-through repo not found: {repo_root} (pass --seethrough-dir or set SEETHROUGH_DIR)")
     os.makedirs(out_dir, exist_ok=True)
+
+    # Keep HuggingFace / PyTorch caches inside the user's install root (never pollute C:\Users\.cache)
+    cache_root = osp.join(repo_root, "models", ".cache")
+    os.makedirs(cache_root, exist_ok=True)
+    os.environ.setdefault("HF_HOME", osp.join(cache_root, "huggingface"))
+    os.environ.setdefault("TORCH_HOME", osp.join(cache_root, "torch"))
 
     os.chdir(repo_root)
     sys.path.insert(0, osp.join(repo_root, "inference", "scripts"))
