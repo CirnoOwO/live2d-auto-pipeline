@@ -84,9 +84,9 @@ This skill orchestrates the complete workflow from a single front-facing anime i
               - Extended rounded shoulder bulb + circular elbow gusset + conditional split cuff sandwich
               - 3-view (Palm / 3/4 Side / Back) 6-part hand crops
            3. Phase 4B: Standard polish + pipeline_rig_articulated_arms(--risk-profile)
-              - 26 decoupled parameters: ParamHandL/RFound, ParamShoulderL/RUp (2.2x shrug),
-                ParamArmL/RShoulder [-45..130], ParamArmL/RElbow [-10..155] (Found-gated),
-                ParamHandL/RAngleZ (unified PalmFlip-aware wrist: Palm=+1x, Side=+0.2x, Back=-1x; 0.0 deg forearm leak),
+               - 26 decoupled parameters: ParamHandL/RFound, ParamShoulderL/RUp (2.2x shrug),
+                 ParamArmL/RShoulder [-45..130], ParamArmL/RElbow [-10..155] (Found-gated),
+                 ParamHandL/RAngleZ (unified PalmFlip-aware wrist with 24px recessed cuff pivot + 16px |sin| dynamic cuff-tuck so wrist stub never pokes out of narrow cuffs; Palm=+0.85x/±38°, Side=+0.20x/±14°, Back=-0.85x/+1.10x up to 46°; 0.0 deg forearm leak),
                 ParamHandL/RPosX/Y (compact 6x6 pinned-shoulder grid + post-import finalized DeformBodyXY bounds),
                 ParamHandL/RPalmFlip, ParamHandL/RFinger1..5 (unified 3-view curl + thumb tuck/occlusion)
            4. Visual QA (6 sheets: Bust isolation, Wrist isolation 0.0 MAD, Shrug/Shoulder/Elbow,
@@ -131,9 +131,14 @@ Follow [layer_qa_checklist.md](./references/layer_qa_checklist.md) on `<WORK_DIR
 1. **Phase 3B — Automatic Interference-Risk Detection**:
    - Call `live2d-pipeline.pipeline_detect_rig_risks(psd_path=<3X_PSD>, out_json=<WORK_DIR>/rig_risk_profile.json)` (CLI: `scripts/step3b_detect_rig_risks.py`).
    - Inspect the generated `rig_risk_profile.json` flags (and verify visually):
-     - `has_wide_hat = true` → enables `DeformHatFollow` & promotes forearm/hands to topmost above hat brim.
-     - `has_cape_or_cloak = true` → auto-measures central vest safe X bounds and enables synchronized `0.84×` `topwear` + `cloak-back` cape arm-follow (with auto-detected rigid side prop exclusion bboxes).
+     - `has_clipped_headwear = true` → **`see-through` headwear ROI straight-edge clip detected!** Restore the missing outer contour from the 3× upscaled original artwork before rigging.
+     - `has_wide_hat = true` → enables `DeformHatFollow` & promotes raised forearm/hands cleanly above hat brim.
+     - `has_cape_or_cloak = true` → auto-measures central vest safe X bounds and enables synchronized `0.84×` `topwear` + `cloak-back` cape arm-follow (with auto-detected rigid side prop exclusion bboxes). **Visually verify** open coats/lab-coat tails are NOT misclassified as shoulder capes.
      - `has_puffy_sleeve_or_cuff = true` → enables 3-layer split cuff sandwich (`arm-forearm` back ruffle → `hand` → narrow `arm-cuff-front`) in addition to the rounded shoulder bulb and circular elbow gusset.
+     - **NEVER keyframe `channels.draw_order` in Auto_Vtb!** Auto_Vtb 2.4's `.moc3` exporter produces native memory corruption inside `Live2DCubismCore.dll` (`csmUpdateModel` Access Violation -> VTS `"加载文件「Unknown」失败"` crash) whenever `draw_order` is keyframed on `ArtMesh`es. Instead, keep all draw orders static:
+       - **Waist props below `topwear` (e.g. `satchel` / wand)**: `step4b` automatically inserts `arm-elbow-joint` & `arm-upper` directly **below `topwear`** (so ABOVE `satchel` & `cloak-back`, still BELOW cape/vest) — zero elbow slicing!
+       - **Hip props baked on `topwear` (e.g. crossbody bag + plushies, waist wand/satchel)**: Crop ONLY the hip prop (`y >= hip_y`) into a static overlay PNG and import it via `import_layer_exact` **ABOVE `arm-forearm`** with **`side="none"`** and **`parent_deformer_id="DeformBodyZBreath"`**. **CRITICAL**: NEVER pass `side="left"` or `side="right"` when inserting an `unknown` overlay after `step4b` — Auto_Vtb numbers `ArtMeshLayerL/R{N}` sequentially from top-to-bottom per side, so inserting a `side="left"/"right"` layer above `arm-forearm` shifts every existing arm/hand mesh ID & deformer binding by `+1`! Always assert all arm/hand `(id, parentId)` bindings remain unchanged and verify with a wide-frame raised-arm QA sheet!
+     - **Phase 3 Waist & Eye Gates**: Never paint a flat oversized rounded rectangle as a `waist` overlap patch — strictly clip it to the fitted upper/lower garment waist contour with shading. Verify `eyewhite-r/l` are complete ovals (not broken crescents) and place `eyelash` ABOVE `irides`.
      - **If any flag is `false`, that correction is skipped cleanly** (slim sleeves are not split; non-cape outfits skip cape warps; hatless models keep default draw order).
 2. **Phase 4A — Arm & 3-View Hand Asset Preparation**:
    - Generate or supply a style-matched upright open palm PNG (+ optional dorsal back-of-hand PNG).
@@ -149,6 +154,12 @@ Follow [layer_qa_checklist.md](./references/layer_qa_checklist.md) on `<WORK_DIR
      4. **Face Reach, Red-to-Blue Outward Transition & `SIGNAL LOST` Stress Test**: Ipsilateral cheek → face midline → contralateral cheek, continuous Red→Blue swing, plus `Found=0` stress test (`MAD < 0.2`).
      5. **3×4 Hand Gestures**: Palm (`-1`), Side (`0`), Back (`+1`) × Open, Fist, Peace, Thumbs-Up — verify unified curl and crisp thumb tuck/occlusion.
      6. **Back-of-Hand VTS Reality Check**: Verify Back Upright (`aZ=-10°`), Back Tilt Outward (`aZ=+35°`), Max Fold Stress (`Sh=85, El=105, aZ=+42°`, zero eye-poke), and **Back Thumbs-Up 👍 R / L / Both (`Sh=55, El=105, aZ=-40°, F1=1, F2..5=0`)** with thumbs pointing straight UP (`12:00`).
+     7. **3×3 Head `AngleX × AngleY` Matrix (`-30/0/+30 × +30/0/-30`)**: Mandatory final face gate! Also **NEVER** assign a head/face `semantic_tag` (`eyewear`, `headwear`, `ears`, `face`, etc.) to a body/leg post-4B overlay (Auto_Vtb stretches `DeformHeadContainer` & `DeformFaceNinePose` down to the overlay, breaking `ParamAngleY` eye tracking — use strictly body-safe unused tags like `wings`/`tail` with unused `side`), and to hide a replaced PSD mesh without shifting `ArtMeshLayer*` numbering, lock Cubism `opacity=0.0` via `keyform_set` across `ParamBreath=[0.0, 1.0]` (`object_edit(visible=False)` only hides the editor UI icon, NOT render/`.moc3` export!).
+   - **Critical Rigging & Pre-Export Guardrails**:
+     - **Rigid Ball-Joint & Dense Phase-Locked Elbows (`-10°..155°`)**: NEVER use `rig_transform(rotate)` for large angles (`>30°`) in `DeformBodyXY`'s ~`2:1` aspect space (squashes circular elbow gussets into ellipses); use `warp_create` (`DeformArmR/LElbowJoint`) + `rotate_cps_rigid(..., sx, sy, deg)`. Synchronize all three elbow tracks (`DeformArmElbow`, `DeformArmElbowJoint`, and shoulder-pinned `DeformArmUpperElbow` anchored to the upper-arm mesh's exact `localBounds` inside `DeformArmShoulder`) onto an **identical dense `15°` grid** `[-10, 0, 15, 30, 45, 60, 75, 90, 105, 120, 135, 145, 155]` to eliminate mid-angle phase drift and outer-corner protrusions (`126°..155°`).
+     - **Zero-Keyform MOC3 Drop Guard**: NEVER leave any `ArtMesh` with `keyformCount == 0` after `keyform_delete` (Auto_Vtb's `.moc3` exporter skips `0`-keyform meshes and fails MOC3 readback!). Restore a valid identity geometry cell (`ParamBreath=[0.0, 1.0]`, `position_deltas=[0.0]*(2*vertexCount)`) and assert every mesh has `keyformCount >= 1` before export.
+     - **Alpha-Weighted Seam Blending**: When patching artwork/seams from aligned 3× HD source art, always blend RGB weighted by alpha `(rgb1*a1 + rgb2*a2) / (a1 + a2)` — never linear-blend against `[0, 0, 0]` transparent pixels.
+     - **VTS Range Sync & JVM Heap Hygiene**: Whenever `ParamArmL/RShoulder` max is custom-capped (e.g., `35.0°`), sync both `vts-webcam` (`OutputRangeUpper=35.0`) and inverted `mph-android` (`ParamArmLShoulder OutputRangeLower=35.0, OutputRangeUpper=0.0`). On long MCP polishing sessions, save `.psd2live` periodically and restart Auto_Vtb before final export if JVM memory approaches `-Xmx8g`.
 4. **Save, Export, Validate & Inject VTS Hand Tracking**:
    - Save (`Ctrl+S` recommended on 70+ layer projects; temp staging runs inside `<CHAR_DIR>\project\.auto_vtb_tmp` on data drive) and export (`project_export` / `Ctrl+Shift+G`).
    - Run **Phase 5** (`pipeline_rename_validate`) + assert all **26** arm/hand/reach/found-gate parameters exist in both `.cdi3.json` and binary `.moc3`.
@@ -171,6 +182,6 @@ Follow [layer_qa_checklist.md](./references/layer_qa_checklist.md) on `<WORK_DIR
 
 ## Packaging & Archival Gates (Phases 5–7)
 
-- **Phase 5 (`pipeline_rename_validate`)**: Clean ASCII model rename, rewrite all JSON refs, verify `0 leftover references` and valid `4096×4096` RGBA atlas.
+- **Phase 5 (`pipeline_rename_validate`)**: Clean ASCII model rename, rewrite all JSON refs, verify `0 leftover references`, valid `4096×4096` RGBA atlas, **and native `Live2DCubismCore.dll` full parameter-sweep crash gate** (`csmHasMocConsistency` + every param min/max + `ALL_MIN`/`ALL_MAX` + heap canary check — fails loudly before deployment if `.moc3` would crash VTube Studio!).
 - **Phase 6 (`pipeline_generate_vts_icon`)**: `512×512` `icon.png` + automatic `<ModelName>.vtube.json` binding (`FileReferences.Icon = "icon.png"`).
-- **Phase 7 (`pipeline_archive_project` — Mandatory for Modes A & B)**: Preserve `<ModelName>_3x_HD.psd`, `<ModelName>.cmo3`, `<ModelName>.psd2live.json`, optional `<ModelName>.psd2live`, `layers_3x_repaired/`, repair script, and `PROJECT_MANIFEST.json` inside `<CHAR_DIR>\project\`.
+- **Phase 7 (`pipeline_archive_project` — Mandatory for Modes A & B)**: Preserve `<ModelName>_3x_HD.psd`, **`<ModelName>.psd2live`** (Auto_Vtb native editable project saved via `auto_vtb_save_project_gui` / `Ctrl+S` BEFORE closing Auto_Vtb so future parameter/deformer tweaks take seconds with zero re-rigging!), `<ModelName>.cmo3`, `<ModelName>.psd2live.json`, `layers_3x_repaired/`, repair script, and `PROJECT_MANIFEST.json` inside `<CHAR_DIR>\project\`.

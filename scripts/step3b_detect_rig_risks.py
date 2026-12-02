@@ -228,6 +228,37 @@ def _bboxes_overlap(b1, b2, pad: int = 24) -> bool:
     return not (b1[2] + pad < b2[0] or b2[2] + pad < b1[0] or b1[3] + pad < b2[1] or b2[3] + pad < b1[1])
 
 
+def _detect_roi_edge_clip(layer: dict, min_run_px: int = 18) -> list[str]:
+    """Detect straight-line alpha cuts flush against a layer's bbox boundary (e.g. see-through headwear ROI clip)."""
+    arr = np.array(layer["image"], dtype=np.uint8)
+    a = arr[..., 3] > 128
+    if not np.any(a):
+        return []
+    ys, xs = np.where(a)
+    y0, y1 = int(ys.min()), int(ys.max())
+    x0, x1 = int(xs.min()), int(xs.max())
+    clipped = []
+    # Check longest contiguous run of solid pixels along left, right, and top outer edges
+    def longest_run(vec: np.ndarray) -> int:
+        best = cur = 0
+        for v in vec:
+            if v:
+                cur += 1
+                if cur > best:
+                    best = cur
+            else:
+                cur = 0
+        return best
+
+    if longest_run(a[y0:y1 + 1, x0]) >= min_run_px:
+        clipped.append("left")
+    if longest_run(a[y0:y1 + 1, x1]) >= min_run_px:
+        clipped.append("right")
+    if longest_run(a[y0, x0:x1 + 1]) >= min_run_px:
+        clipped.append("top")
+    return clipped
+
+
 def detect_rig_risks(psd_path: str = "", layers_dir: str = "", out_json: str = "") -> dict:
     if psd_path:
         cw, ch, layers = _load_layers_from_psd(psd_path)
@@ -251,20 +282,25 @@ def detect_rig_risks(psd_path: str = "", layers_dir: str = "", out_json: str = "
     face_w = max(face_st["w"], 1)
     face_y0 = face_st["bbox"][1]
 
-    # 1. Detect wide hat / large headwear
+    # 1. Detect wide hat / large headwear + ROI straight-edge clips (see-through headwear crop bug!)
     hat_layers = []
+    clipped_headwear = []
     max_hat_ratio = 0.0
     for l in layers:
         ln = l["name"].lower()
         if any(k in ln for k in HAT_KEYWORDS):
-            # Ignore small hairclips like headwear-r / headwear-l unless truly large
             st = _alpha_stats(l)
+            edges = _detect_roi_edge_clip(l, min_run_px=max(18, int(cw * 0.008)))
+            if edges:
+                clipped_headwear.append({"name": l["name"], "clipped_edges": edges, "bbox": st["bbox"]})
+            # Ignore small hairclips like headwear-r / headwear-l unless truly large
             ratio = st["w"] / float(face_w)
             extends_above_face = st["bbox"][1] < face_y0
             if ratio >= 1.38 and extends_above_face and st["area"] >= face_st["area"] * 0.35:
                 hat_layers.append({"name": l["name"], "bbox": st["bbox"], "width_to_face": round(ratio, 2)})
                 max_hat_ratio = max(max_hat_ratio, ratio)
     has_wide_hat = len(hat_layers) > 0
+    has_clipped_headwear = len(clipped_headwear) > 0
 
     # 2. Detect cloak-back & topwear shoulder cape wings
     cloak_back_layer = None
@@ -353,6 +389,7 @@ def detect_rig_risks(psd_path: str = "", layers_dir: str = "", out_json: str = "
         "layer_count": len(layers),
         "risks": {
             "has_wide_hat": has_wide_hat,
+            "has_clipped_headwear": has_clipped_headwear,
             "has_cape_or_cloak": has_cape_or_cloak,
             "has_puffy_sleeve_or_cuff": has_puffy_sleeve_or_cuff,
             "has_rigid_side_props": has_rigid_side_props,
@@ -361,6 +398,7 @@ def detect_rig_risks(psd_path: str = "", layers_dir: str = "", out_json: str = "
         "actions": {
             "enable_hat_follow": has_wide_hat,
             "forearm_above_hat": has_wide_hat,
+            "enable_dynamic_forearm_draw_order": False,
             "enable_cape_arm_follow": has_cape_or_cloak,
             "enable_cloak_back_follow": bool(has_cape_or_cloak and cloak_back_layer is not None),
             "cape_lift_ratio": 0.84 if has_cape_or_cloak else 0.0,
@@ -378,6 +416,7 @@ def detect_rig_risks(psd_path: str = "", layers_dir: str = "", out_json: str = "
         "evidence": {
             "face_width_px": face_w,
             "hat_layers": hat_layers,
+            "clipped_headwear": clipped_headwear,
             "max_hat_to_face_ratio": round(max_hat_ratio, 2),
             "topwear_vest_analysis": vest_info,
             "arm_sleeve_profiles": arm_profiles,

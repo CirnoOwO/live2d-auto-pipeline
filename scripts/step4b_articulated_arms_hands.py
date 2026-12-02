@@ -234,55 +234,43 @@ def cape_arm_follow_cps(
             eu1, ev1 = c2l(float(bx1), float(by1))
             excl_uvs.append((min(eu0, eu1), min(ev0, ev1), max(eu0, eu1), max(ev0, ev1)))
 
-    v_full = 0.42 if is_cloak_back else 0.43
-    v_zero = 0.62 if is_cloak_back else 0.52
+    def _ss(t: float) -> float:
+        t = max(0.0, min(1.0, t))
+        return t * t * (3.0 - 2.0 * t)
 
-    def prop_guard_weight(u_val: float, v_val: float) -> float:
-        if not excl_uvs:
-            return 1.0
-        g = 1.0
-        pad_u, pad_v = 0.030, 0.025
-        for eu0, ev0, eu1, ev1 in excl_uvs:
-            if (eu0 - pad_u) < u_val < (eu1 + pad_u) and (ev0 - pad_v) < v_val < (ev1 + pad_v):
-                du = max(eu0 - u_val, u_val - eu1, 0.0) / pad_u
-                dv = max(ev0 - v_val, v_val - ev1, 0.0) / pad_v
-                g = min(g, max(0.0, min(1.0, max(du, dv))))
-        return g
+    # UNIFIED WELDED CLOAK ARCH: BOTH front orange shoulder-cape (topwear) AND back starry cloak
+    # share the EXACT SAME shoulder pivot, wx ramp, and upper-cape angle (~24 deg tanh cap),
+    # so the front outer cape and back inner lining NEVER split apart at high arm raises (Sh=+65..+90),
+    # curving smoothly downward behind raised sleeves into a single continuous A-line silhouette!
+    hru, hrv = c2l(sh_r_canvas[0] + 18.0, sh_r_canvas[1] - 24.0)
+    hlu, hlv = c2l(sh_l_canvas[0] - 18.0, sh_l_canvas[1] - 24.0)
+
+    def _u_ang(deg: float) -> float:
+        if deg <= 0.0:
+            return -15.0 * math.tanh(abs(deg) / 28.0)
+        return 24.0 * math.tanh(deg / 26.0)
 
     out = []
     for i in range(0, len(rest_cps), 2):
         u, v = rest_cps[i], rest_cps[i + 1]
         nu, nv = u, v
-        wy = max(0.0, min(1.0, (v_zero - v) / max(v_zero - v_full, 1e-4)))
-        if is_cloak_back and wy > 1e-4:
-            wy *= prop_guard_weight(u, v)
-
-        # Right cape flap (viewer LEFT, strictly outside central vest u < vest_u_r)
-        if arm_r_deg > 1.0 and u < (vest_u_r + 0.003) and wy > 1e-4:
-            wx = max(0.0, min(1.0, (vest_u_r - u) / 0.070))
-            w = (wx ** 1.05) * (wy ** 1.15)
+        wy = (0.28 + 0.72 * _ss((0.85 - v) / (0.85 - 0.48))) if is_cloak_back else 1.0
+        if abs(arm_r_deg) > 0.5 and u < vest_u_r:
+            w = _ss((vest_u_r - u) / 0.055) * wy
             if w > 1e-4:
-                rot = math.radians(min(arm_r_deg, 110.0) * lift_ratio * w)
+                rot = math.radians(_u_ang(arm_r_deg) * w)
                 ca, sa = math.cos(rot), math.sin(rot)
-                dx_px = (u - hru) * sx
-                dy_px = (v - hrv) * sy
-                rx_px = dx_px * ca - dy_px * sa
-                ry_px = dx_px * sa + dy_px * ca
-                nu = hru + rx_px / sx
-                nv = hrv + ry_px / sy
-        # Left cape flap (viewer RIGHT, strictly outside central vest u > vest_u_l)
-        elif arm_l_deg > 1.0 and u > (vest_u_l - 0.003) and wy > 1e-4:
-            wx = max(0.0, min(1.0, (u - vest_u_l) / 0.070))
-            w = (wx ** 1.05) * (wy ** 1.15)
+                dx_px, dy_px = (u - hru) * sx, (v - hrv) * sy
+                nu = hru + (dx_px * ca - dy_px * sa) / sx
+                nv = hrv + (dx_px * sa + dy_px * ca) / sy
+        elif abs(arm_l_deg) > 0.5 and u > vest_u_l:
+            w = _ss((u - vest_u_l) / 0.055) * wy
             if w > 1e-4:
-                rot = math.radians(-min(arm_l_deg, 110.0) * lift_ratio * w)
+                rot = math.radians(-_u_ang(arm_l_deg) * w)
                 ca, sa = math.cos(rot), math.sin(rot)
-                dx_px = (u - hlu) * sx
-                dy_px = (v - hlv) * sy
-                rx_px = dx_px * ca - dy_px * sa
-                ry_px = dx_px * sa + dy_px * ca
-                nu = hlu + rx_px / sx
-                nv = hlv + ry_px / sy
+                dx_px, dy_px = (u - hlu) * sx, (v - hlv) * sy
+                nu = hlu + (dx_px * ca - dy_px * sa) / sx
+                nv = hlv + (dx_px * sa + dy_px * ca) / sy
         out.append(nu)
         out.append(nv)
     return out
@@ -332,7 +320,8 @@ def finger_affine_cps(
     if view_name == "back":
         # Dorsal view: fingers sit BEHIND dorsal palm; curling pulls them tightly behind knuckles!
         if finger_idx == 1:
-            rot_deg = palm_rot_sign * (64.0 * curl)
+            # Gently tuck extended dorsal thumb 12 deg more upright so Back Thumbs-Up points cleanly UP
+            rot_deg = palm_rot_sign * (12.0 * (1.0 - curl) + 64.0 * curl)
             axial_scale = 1.0 - 0.80 * (curl ** 1.08)
             perp_scale = 1.0 - 0.14 * curl
             shift_palm = 38.0 * curl
@@ -515,6 +504,11 @@ def rig_v3_pro(
     cape_lift_ratio = float(actions.get("cape_lift_ratio", 0.84))
     forearm_above_hat = bool(actions.get("forearm_above_hat", True))
     enable_cuff_sandwich = bool(actions.get("enable_cuff_sandwich", True))
+    # CRITICAL SAFETY: Auto_Vtb 2.4's .moc3 exporter corrupts Live2DCubismCore.dll memory
+    # (native Access Violation in csmUpdateModel) whenever channels.draw_order is keyframed
+    # on ArtMeshes with ParamArmShoulder. Keep dynamic draw_order OFF permanently and resolve
+    # waist-prop Z-order via consistent static layer placement or hip-prop front overlays!
+    enable_dynamic_draw_order = False
     vest_x_bounds = actions.get("vest_x_bounds_canvas")
     cloak_excl_bboxes = actions.get("cloak_exclude_bboxes_canvas")
     if actions.get("topwear_layer"):
@@ -593,7 +587,15 @@ def rig_v3_pro(
         use_sandwich = bool(enable_cuff_sandwich and am.get("cuff_front_path") and osp.isfile(am["cuff_front_path"]))
         print(f"\n=== Importing Mode B Layers for Side {S} (cape={enable_cape}, cuff_sandwich={use_sandwich}) ===", flush=True)
 
-        ref_ej = {"mode": "above", "reference_layer_id": old_lid} if old_lid else {"mode": "below", "reference_layer_id": topwear_id}
+        # Avoid sandwiching waist props (e.g. satchel/wand) between arm-upper and arm-forearm:
+        # if a rigid side prop (satchel/wand) sits below topwear, place arm-upper cleanly ABOVE it
+        # (still strictly below topwear/cape so shoulder stays tucked behind cape/vest!).
+        if topwear_id:
+            ref_ej = {"mode": "below", "reference_layer_id": topwear_id}
+        elif old_lid:
+            ref_ej = {"mode": "above", "reference_layer_id": old_lid}
+        else:
+            ref_ej = {"mode": "below", "reference_layer_id": topwear_id}
         head, lid_ejoint = import_layer_exact(mcp, head, am["elbow_joint_path"], am["elbow_joint_bbox"], f"arm-elbow-joint-{side}", body_parent, ref_ej, side_word)
         head, lid_upper = import_layer_exact(mcp, head, am["upper_path"], am.get("upper_bbox", am["canvas_bbox"]), f"arm-upper-{side}", body_parent, {"mode": "above", "reference_layer_id": lid_ejoint}, side_word)
 
@@ -664,6 +666,10 @@ def rig_v3_pro(
     # Re-read finalized DeformBodyXY coordinate frame AFTER both sides' hands have been imported!
     c2l, sx, sy, body_bounds = get_body_frame(mcp)
     print(f"[2A] Finalized DeformBodyXY bounds after importing both arms/hands: {body_bounds}", flush=True)
+
+    # Compute exact 1-based draw_order map of active layers (bottom=1.0 .. top=N.0) for dynamic Z-order switching
+    active_layers_after = [l for l in mcp.call("project_list_layers")["layers"] if not l.get("deleted")]
+    layer_draw_order = {l["id"]: float(idx + 1) for idx, l in enumerate(active_layers_after)}
 
     # 2B. Build Shrug (+ conditional CapeArmFollow) on Topwear / CloakBack using finalized body_bounds!
     cloak_back_id = None
@@ -779,7 +785,15 @@ def rig_v3_pro(
 
         sh_piv = c2l(*am["shoulder_canvas"])
         el_piv = c2l(*am["elbow_canvas"])
-        wr_piv = c2l(*hm["wrist_attach_canvas"])
+        # Recess wrist rotation pivot 24px deeper INSIDE the sleeve cuff along (elbow - wrist)
+        # so the 35-40px wrist stub NEVER swings out past the side wall of narrow cuffs at large AngleZ!
+        _el_c = am["elbow_canvas"]
+        _wr_c = hm["wrist_attach_canvas"]
+        _fvx, _fvy = _wr_c[0] - _el_c[0], _wr_c[1] - _el_c[1]
+        _flen = max(math.hypot(_fvx, _fvy), 1e-4)
+        _fux, _fuy = _fvx / _flen, _fvy / _flen
+        wr_recessed_canvas = (_wr_c[0] - 24.0 * _fux, _wr_c[1] - 24.0 * _fuy)
+        wr_piv = c2l(*wr_recessed_canvas)
 
         # Level 0: Idle PhysicsSway
         sw_id = f"DeformArm{S}PhysicsSway"
@@ -872,8 +886,19 @@ def rig_v3_pro(
         for found_v in (0.0, 1.0):
             for flip_v, flip_mult in [(-1.0, 1.0), (0.0, 0.20), (1.0, -1.0)]:
                 for az in (-85.0, -45.0, -20.0, 0.0, 20.0, 45.0, 85.0):
-                    eff = (sign * flip_mult * az) if found_v > 0.5 else 0.0
+                    # Natural wrist clamp + dynamic cuff-tuck along -u_arm proportional to |sin(eff)|:
+                    # prevents the inner wrist stub corner from ever poking out of narrow cuffs ("断手")!
+                    if flip_v < -0.5:
+                        raw_deg = max(-38.0, min(38.0, 0.85 * az))
+                    elif flip_v > 0.5:
+                        raw_deg = min(46.0, -1.10 * az) if az < 0.0 else max(-38.0, -0.85 * az)
+                    else:
+                        raw_deg = max(-14.0, min(14.0, 0.20 * az))
+                    eff = (sign * raw_deg) if found_v > 0.5 else 0.0
                     cps = rotate_cps_rigid(rest, wr_piv, sx, sy, eff)
+                    if abs(eff) > 1e-4:
+                        tuck = 16.0 * abs(math.sin(math.radians(eff)))
+                        cps = translate_cps(cps, -tuck * _fux, -tuck * _fuy, sx, sy)
                     head = safe_keyform_set(
                         mcp, head,
                         {"kind": "warp", "id": wr_id},
@@ -939,6 +964,33 @@ def rig_v3_pro(
                         head = safe_keyform_set(mcp, head, {"kind": "warp", "id": fg_id}, {f"ParamHand{S}Finger{fidx}": val}, geometry={"control_points": cps})
             print(f"  [OK] Side {S} view={vname}: Found-gated opacity + 5 fingers rigged!")
 
+        # Level 5B: Dynamic Found x Shoulder draw_order switching for forearm + hand + cuff_front!
+        # - At rest (Found=0 OR Shoulder<=8 deg): sits immediately above arm-upper (strictly below bottomwear/topwear),
+        #   so crossbody bags, waist wands, coat lapels & aprons stay 100% naturally IN FRONT of resting sleeves!
+        # - When raised (Found=1 AND Shoulder>=14 deg): pops cleanly above topwear/hair/hat for waving/peace/thumbs-up!
+        if enable_dynamic_draw_order and lid_upper in layer_draw_order:
+            upper_do = layer_draw_order[lid_upper]
+            if imp["use_sandwich"]:
+                forearm_stack_lids = [lid_forearm] + all_hand_lids + ([lid_cuff_front] if lid_cuff_front else [])
+            else:
+                forearm_stack_lids = all_hand_lids + [lid_forearm]
+            for idx_s, f_lid in enumerate(forearm_stack_lids):
+                f_mid = lid_to_mid[f_lid]
+                rest_do = round(upper_do + 0.03 * (idx_s + 1), 3)
+                raised_do = layer_draw_order.get(f_lid, float(len(active_layers_after)))
+                for found_v in (0.0, 1.0):
+                    # CRITICAL: MUST explicitly include 0.0 (parameter default!) so Auto_Vtb does not
+                    # auto-insert a stale top-of-stack static draw_order spike at (Found=0, Shoulder=0)!
+                    for sh_v in (-45.0, 0.0, 8.0, 14.0, 130.0):
+                        do_val = raised_do if (found_v > 0.5 and sh_v >= 12.0) else rest_do
+                        head = safe_keyform_set(
+                            mcp, head,
+                            {"kind": "mesh", "id": f_mid},
+                            {f"ParamHand{S}Found": found_v, f"ParamArm{S}Shoulder": sh_v},
+                            channels={"draw_order": do_val},
+                        )
+            print(f"  [OK] Side {S}: Dynamic Found x Shoulder draw_order rigged ({len(forearm_stack_lids)} meshes: rest={upper_do+0.03:.2f}..{upper_do+0.03*len(forearm_stack_lids):.2f}, raised={layer_draw_order.get(forearm_stack_lids[0], 0):.1f}..{layer_draw_order.get(forearm_stack_lids[-1], 0):.1f})!")
+
         built[S] = {
             "shrug": shrug_id,
             "reach_x": rx_id,
@@ -961,6 +1013,7 @@ def rig_v3_pro(
             "enable_cloak_back_follow": bool(cloak_back_id),
             "forearm_above_hat": forearm_above_hat,
             "enable_cuff_sandwich": enable_cuff_sandwich,
+            "enable_dynamic_forearm_draw_order": enable_dynamic_draw_order,
         },
         "built": built,
         "checkpoint": cp2.get("historyNodeId"),
