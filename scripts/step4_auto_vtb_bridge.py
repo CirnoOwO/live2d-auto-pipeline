@@ -1119,7 +1119,7 @@ def run_standard_rig_polish(
         head = mcp.next_head(r)
         report["steps"].append({"step": "bust_isolation", "chest_box": [bx0, by0, bx1, by1], "head": head})
 
-    # B. Smooth monotonic skirt physics (pins belt/waist rows 0..1)
+    # B. Belt-pinned pendulum skirt physics (pins waist/belt 100% fixed; gentle hem-only sway)
     if polish_skirt and "DeformSkirtPhysics" in obj_ids:
         s_loc, snr, snc = _get_all_warp_points(mcp, "DeformSkirtPhysics", "local")
         s_can, _, _ = _get_all_warp_points(mcp, "DeformSkirtPhysics", "canvas")
@@ -1129,15 +1129,38 @@ def run_standard_rig_polish(
         scy0, scy1 = min(y for _, y in s_can), max(y for _, y in s_can)
         ssx = (slx1 - slx0) / max(scx1 - scx0, 1.0)
         ssy = (sly1 - sly0) / max(scy1 - scy0, 1.0)
-        w_cols = snc + 1
+        # Anchor pin strictly at/below the waist & rigid belt line:
+        # Auto_Vtb often extends DeformSkirtPhysics up into the torso, so pin at least the top 50%
+        # (or bottomwear top + 16% of bottomwear height when bottomwear bounds are available).
+        st_info = mcp.call("project_get_state", {})
+        canvas_h = float(st_info.get("canvasHeight", 3840) or 3840)
+        layers = mcp.call("project_list_layers", {}).get("layers", [])
+        y_pin_can = scy0 + 0.50 * (scy1 - scy0)
+        bw_layer = next(
+            (l for l in layers if "bottomwear" in (l.get("name", "") + l.get("id", "")).lower()),
+            None,
+        )
+        if bw_layer and isinstance(bw_layer.get("bounds"), dict):
+            bwb = bw_layer["bounds"]
+            bw_top = float(bwb.get("y", bwb.get("top", scy0)))
+            bw_h = float(bwb.get("height", max(scy1 - bw_top, 1.0)))
+            y_pin_can = max(y_pin_can, bw_top + 0.16 * bw_h)
+        y_pin_can = min(y_pin_can, scy1 - max(0.25 * (scy1 - scy0), 1.0))
+        scale_3840 = max(float(canvas_h), 1280.0) / 3840.0
+        max_dx_px = 36.0 * scale_3840   # ~22px at ruffled hem, 0px at belt/waist (never detaches!)
+        max_dy_px = 14.0 * scale_3840   # gentle vertical bounce strictly below belt
         for sw in (-1.0, 0.0, 1.0):
             for swy in (-1.0, 0.0, 1.0):
                 flat = []
                 for idx, (lx, ly) in enumerate(s_loc):
-                    r_idx = idx // w_cols
-                    t = max(0.0, (r_idx - 1) / max(snr - 1, 1))
-                    dx_px = sw * 120.0 * (t ** 1.25)
-                    dy_px = -abs(sw) * abs(dx_px) * 0.06 + swy * 22.0 * (t ** 1.2)
+                    cy = s_can[idx][1]
+                    if cy <= y_pin_can + 1.0:
+                        w = 0.0
+                    else:
+                        t = max(0.0, min(1.0, (cy - y_pin_can) / max(scy1 - y_pin_can, 1.0)))
+                        w = t ** 1.65   # zero slope at belt -> smooth C1 pendulum curve
+                    dx_px = sw * max_dx_px * w
+                    dy_px = (-abs(sw) * abs(dx_px) * 0.08) + (swy * max_dy_px * w)
                     flat.append(lx + dx_px * ssx)
                     flat.append(ly + dy_px * ssy)
                 r = mcp.call("keyform_set", {
@@ -1149,7 +1172,7 @@ def run_standard_rig_polish(
                 head = mcp.next_head(r)
         r = mcp.call("history_checkpoint", {"summary": "Auto_SkirtPhysicsPolish", "expected_history_head_node_id": head})
         head = mcp.next_head(r)
-        report["steps"].append({"step": "skirt_physics", "head": head})
+        report["steps"].append({"step": "skirt_physics", "y_pin_can": round(y_pin_can, 1), "max_dx_px": round(max_dx_px, 1), "head": head})
 
     # C. Delicate mouth lip opacity
     if polish_mouth_lips and "ArtMeshMouth_lip_0" in obj_ids and "ArtMeshMouth_lip_1" in obj_ids:
