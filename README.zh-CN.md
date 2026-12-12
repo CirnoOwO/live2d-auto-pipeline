@@ -1,28 +1,25 @@
-<p align="center">
-  <img src="./assets/icon.png" width="128" height="128" alt="Live2D Auto Pipeline 项目图标">
-</p>
+<h1 align="center">
+  <img src="./assets/banner.jpg" width="100%" alt="Live2D Auto Pipeline · Agent Skill + MCP">
+</h1>
 
 <p align="center">
   <a href="./README.md">English</a> | <b>简体中文</b> | <a href="./README.ja.md">日本語</a>
 </p>
 
-# Live2D Auto Pipeline v2.0（三模式 Agent Skill + MCP 服务器）
+<p align="center"><strong>Live2D Auto Pipeline v2.0</strong> · 从一张正面立绘出发，生成可在 VTube Studio 中使用的 Live2D Cubism 5 模型，也可以在拆层和修图后接手绑定。</p>
 
-> **单张正面立绘 → `3840×3840` / 单页 `4096×4096` 贴图集 Live2D Cubism 5 模型（VTube Studio 开箱即用）—— 三模式架构（Mode A 轻量稳定版 / Mode B 实验室手追版 / Mode C 仅前处理 GUI 交接版），全链路工作区与缓存统一收敛至用户工程安装目录（零 C 盘膨胀），配备 20 个零依赖 MCP 工具。**
+<p align="center"><a href="#setup">安装配置</a> &nbsp; · &nbsp; <a href="#preview">动作预览</a> &nbsp; · &nbsp; <a href="#tools">MCP 工具</a> &nbsp; · &nbsp; <a href="./SKILL.md">技能说明</a></p>
 
----
+## 选一条适合你的路线
 
-## ✨ 三种执行模式（Mode A / B / C）
+![三种模式都先拆层、放大至 3 倍、检查并修复图层。A 和 B 导出模型，C 将分层 PSD 交给 Auto_Vtb。](./assets/workflow-zh-CN.png)
 
-| 模式 | 定位与开销 | 执行范围 | 是否含手臂/耸肩/十指绑定 | Auto_Vtb 图形界面处理 |
-| :--- | :--- | :--- | :---: | :--- |
-| **Mode A（轻量版本 · 推荐默认）** | **轻量稳定版** — 速度快、耗时短、Token 消耗低 | 阶段 1–7 完整流水线（面捕、头身 XYZ、头发/胸/裙物理） | **否**（轻量经典版） | 支持零界面无头 CLI 直出（`--atlas 4096`），或可选 GUI + `psd2live` MCP 常规精修 |
-| **Mode B（实验室版本 · 手追尝鲜）** | **实验室版本** — **不保证稳定性**，且**耗时与 Token 消耗显著高于 Mode A** | Mode A 全部流程 + **干涉风险部件自动扫描** + 全关节手臂/手肘节点/独立耸肩（`2.2×`）/`6×6` 锁肩跨脸与外摆/统一 `PalmFlip` 感知手腕（`0.0` 前臂串扰 + 手背局部 Z 轴符号补偿）/`SIGNAL LOST` 门控/三视角十指/VTS 手追注入 | **是**（26 个手臂与手部参数；**帽子、披风、宽袖/荷叶边、腰侧挂件仅在检测到时才执行修正，否则直接干净绑定**） | Auto_Vtb GUI + `psd2live` MCP（并可选 12 秒 VTS WebSocket 实时摄像头校准） |
-| **Mode C（仅前处理 + GUI 交接）** | **仅前处理** | 仅执行前处理：`see-through` 拆层 → GPU 3× 锁色超分 → 3× HD 图层质检与立绘修复 | 由用户在 Auto_Vtb 内自行决定 | 自动启动 Auto_Vtb 并载入修好的 3× HD PSD（若系统焦点受限则提示按 **`Ctrl+O`**）；用户手动导出后仍可按需调用阶段 5–7 |
+- **A · 标准绑定（推荐）**　日常面捕选 A，包含头身联动和头发、服装物理。可以用命令行快速导出，也可以打开图形界面精修。
+- **B · 实验手追**　需要手臂和十指跟踪时选 B。绑定耗时更长，消耗更多 Token，导出前要逐一检查动作。
+- **C · 手动绑定**　想自己绑模型，选 C。程序会在 Auto_Vtb 中打开修好的 3840 × 3840 分层 PSD。手动导出后仍可运行校验、生成图标和归档工程。
 
----
-
-## ✨ 核心特性
+<details>
+<summary>查看拆层、绑定和导出参数</summary>
 
 - **统一高精度前处理（阶段 1–3，三模式共用）**：
   1. **阶段 1 — AI 自动拆层**：调用 [`see-through`](https://github.com/shitagaki-lab/see-through)（LayerDiff3D + Marigold）将单图拆分为含左右分离的 `1280×1280` 分层 PSD。
@@ -38,9 +35,10 @@
 - **标准化打包、防 C 盘膨胀与工程留存（阶段 5–7）**：英文规范重命名 + 4K 贴图集与 `.cdi3`/`.moc3` 62 参数校验、`512×512` `icon.png` + `.vtube.json` 自动绑定（摄像头主配 + MediaPipe Android 备用配置）、`<角色目录>/project/.auto_vtb_tmp/` 临时目录隔离（零 C 盘膨胀）、`<角色目录>/project/` 强制工程归档。
 - **零依赖伴生 MCP 服务器（`live2d-pipeline` v2.0）**：纯 Python 标准库实现，提供 **20 个端到端 MCP 工具**（含跨用户环境自动发现与 UIA `project_open`/`project_export`）。
 
----
+</details>
 
-## 🗺️ 流水线架构
+<details>
+<summary>查看三种模式的 MCP 调用顺序</summary>
 
 ```text
 [单张正面动漫立绘]
@@ -64,7 +62,26 @@
            阶段 5–7 + pipeline_vts_live_calibrate（可选实时校准）+ pipeline_inject_vts_hand_tracking
 ```
 
----
+</details>
+
+<a id="preview"></a>
+
+## Mode B 动作预览
+
+![星见秋乃的八个绑定测试姿势，展示手臂从脸颊向外展开，以及跟踪丢失后的复位](./assets/arm-poses.jpg)
+
+看上排前三帧，秋乃的右手从脸颊旁向外伸，手肘跟着展开。右下角模拟跟踪信号丢失，双手自然放下，五指张开。
+
+<details>
+<summary>展开查看手腕翻转与竖拇指测试</summary>
+
+![手背朝向镜头时的手腕内外倾、屈肘和竖拇指姿势](./assets/wrist-poses.jpg)
+
+上排检查手腕倾斜和屈肘，下排检查手背朝向镜头时，左右手的拇指能否保持朝上。
+
+</details>
+
+<a id="setup"></a>
 
 ## 📦 环境准备与配置
 
@@ -120,6 +137,8 @@ git clone https://github.com/CirnoOwO/live2d-auto-pipeline.git
 
 ---
 
+<a id="tools"></a>
+
 ## 🛠️ `live2d-pipeline` MCP 工具清单（共 20 个）
 
 | 工具名称 | 模式 / 阶段 | 功能说明 |
@@ -157,6 +176,7 @@ live2d-auto-pipeline/
 ├── SKILL.md                                   # 三模式 Agent Skill 核心规范
 ├── LICENSE                                    # MIT 开源协议
 ├── mcp_config.example.json                    # MCP 配置示例
+├── assets/                                    # 项目图标、页眉、流程图与动作测试图
 ├── references/
 │   ├── layer_qa_checklist.md                  # 阶段 3：3× 高清图层质检与修复清单
 │   └── psd2live_rig_playbook.md               # 阶段 4：Mode A/B 绑骨、风险路由与 QA 手册

@@ -1,28 +1,25 @@
-<p align="center">
-  <img src="./assets/icon.png" width="128" height="128" alt="Live2D Auto Pipeline のロゴ">
-</p>
+<h1 align="center">
+  <img src="./assets/banner.jpg" width="100%" alt="Live2D Auto Pipeline · Agent Skill + MCP">
+</h1>
 
 <p align="center">
   <a href="./README.md">English</a> | <a href="./README.zh-CN.md">简体中文</a> | <b>日本語</b>
 </p>
 
-# Live2D Auto Pipeline v2.0（3 モード対応 Agent Skill + MCP サーバー）
+<p align="center"><strong>Live2D Auto Pipeline v2.0</strong> · 正面イラスト 1 枚から、VTube Studio で使える Live2D Cubism 5 モデルを作成できます。パーツ分けと修正を終えた PSD を使って、自分でリギングすることもできます。</p>
 
-> **正面立ち絵 1 枚から、VTube Studio ですぐに使える 3× 高解像度（`3840×3840` / 単一 `4096×4096` アトラス）Live2D Cubism 5 モデルを生成。3 つの実行モード（軽量安定版 Mode A・ラボ実験版 Mode B・前処理 GUI 引き継ぎ Mode C）、ユーザー導入フォルダ配下へのワークスペース統一管理（C ドライブ肥大化ゼロ）、自動干渉リスク検出、20 種の MCP ツールを搭載。**
+<p align="center"><a href="#setup">セットアップ</a> &nbsp; · &nbsp; <a href="#preview">動作例</a> &nbsp; · &nbsp; <a href="#tools">MCP ツール</a> &nbsp; · &nbsp; <a href="./SKILL.md">スキル仕様</a></p>
 
----
+## モードの選び方
 
-## ✨ 3 つの実行モード（Mode A / B / C）
+![全モードでパーツ分け、3 倍への拡大、レイヤーの確認と修正を行います。A と B はモデルを書き出し、C は Auto_Vtb で PSD を開きます。](./assets/workflow-ja.png)
 
-| モード | 位置付け・コスト | 実行範囲 | 腕・肩・10 本指リギング | Auto_Vtb GUI の扱い |
-| :--- | :--- | :--- | :---: | :--- |
-| **Mode A（軽量版・推奨）** | **軽量・安定版** — 高速、処理時間・トークン消費が最小 | Phase 1〜7 一気通貫（顔・頭/体 XYZ・髪/胸/スカート物理） | **なし**（軽量クラシック版） | GUI 不要のヘッドレス CLI（`--atlas 4096`）、または GUI + `psd2live` MCP 標準調整 |
-| **Mode B（ラボ実験版）** | **実験版（Lab）** — **安定性は保証されず**、Mode A より**処理時間とトークン消費が大幅に増加** | Mode A 全工程 ＋ **干渉リスク自動検出** ＋ 肩/肘ノード/独立すくめ（`2.2×`）/`6×6` 肩固定リーチ/統一 `PalmFlip` 連動手首（前腕漏れ `0.0` ＋手の甲ローカル Z 符号補正）/`SIGNAL LOST` ゲート/3 視点 10 本指/VTS トラッキング注入 | **あり**（26 パラメータ；**帽子・マント・バルーン袖/フリル袖口・腰小物を検出した時だけ自動補正、無ければそのままクリーンにバインド**） | Auto_Vtb GUI + `psd2live` MCP（任意の 12 秒 VTS WebSocket ライブキャリブレーション対応） |
-| **Mode C（前処理のみ＋GUI 引き継ぎ）** | **前処理のみ** | 前処理のみ：`see-through` 分割 → GPU 3× 超解像 → 3× HD レイヤー検品・修正 | ユーザーが Auto_Vtb 上で自由に設定 | Auto_Vtb を自動起動して 3× HD PSD を読み込み（フォーカス制限時は **`Ctrl+O`** を案内）；書き出し後の Phase 5〜7 も随時利用可能 |
+- **A · 標準（推奨）**　顔や体の動きに加え、髪や衣装の物理演算にも対応します。CLI で素早く書き出すか、GUI で細部を調整できます。
+- **B · ハンドトラッキング（実験版）**　腕と両手の指を動かしたい場合に選びます。処理時間とトークン消費が増えるため、書き出し前に各ポーズを目視で確認してください。
+- **C · 手動リギング**　修正済みの 3840 × 3840 のレイヤー付き PSD を Auto_Vtb で開きます。手動で書き出した後も、検証、アイコン生成、プロジェクトの保存を実行できます。
 
----
-
-## ✨ 主な特徴
+<details>
+<summary>パーツ分け・リギング・書き出しの設定</summary>
 
 - **共通の高精細前処理（Phase 1〜3）**：
   1. **Phase 1 — AI 自動パーツ分け**：[`see-through`](https://github.com/shitagaki-lab/see-through)（LayerDiff3D + Marigold）で左右分離済みの `1280×1280` レイヤー PSD を生成。
@@ -37,9 +34,10 @@
   - **統一 `PalmFlip` 連動手首＆`SIGNAL LOST` ゲート**：前腕を完全分離（手首回転時の前腕変形 `0.0000` MAD）しつつ、VTS の手の甲視点におけるローカル Z 軸符号反転を自動補正（手の甲サムズアップ 👍 の正立と自然な内外傾きを実現、90° 折れを完全防止）。`HandPositionX` で肘を滑らかに外振り制御し、認識ロスト時（`ParamHandL/RFound = 0`）も綺麗な 5 本指パーへ自動復帰。
 - **外部依存ゼロの MCP サーバー（`live2d-pipeline` v2.0）**：Python 標準ライブラリのみで **20 個のワークフローツール**（環境自動検出・C ドライブ肥大化防止・UIA `project_open`/`project_export` 含む）を提供。
 
----
+</details>
 
-## 🗺️ パイプライン構成
+<details>
+<summary>モード別の MCP 呼び出し順</summary>
 
 ```text
 [正面キャラクター立ち絵（PNG/JPG）]
@@ -63,7 +61,26 @@
            Phase 5〜7 + pipeline_vts_live_calibrate（任意）+ pipeline_inject_vts_hand_tracking
 ```
 
----
+</details>
+
+<a id="preview"></a>
+
+## Mode B の動作例
+
+![星見秋乃の動作テスト。頬に添えた手を外側へ伸ばす動きと、追跡が途切れたときの姿勢など全 8 例](./assets/arm-poses.jpg)
+
+上段の最初の 3 コマでは、秋乃が右手を頬から離すにつれて肘が伸びていきます。右下は追跡が途切れた場面で、両腕が下がり、指が自然に開きます。
+
+<details>
+<summary>手首の傾きとサムズアップのテストを見る</summary>
+
+![手の甲をカメラに向けた状態での手首の傾き、肘の曲げ伸ばし、サムズアップの例](./assets/wrist-poses.jpg)
+
+上段では手首の傾きと肘の曲がり方を、下段では手の甲をカメラに向けても左右の親指が上を向くかを確認しています。
+
+</details>
+
+<a id="setup"></a>
 
 ## 📦 セットアップ & 環境変数
 
@@ -89,6 +106,8 @@
 | `PSD2LIVE_MCP_URL` / `PSD2LIVE_MCP_TOKEN` | 任意：URL / Token 直接上書き | `PSD2LIVE_MCP_CONFIG` から読み込み |
 
 ---
+
+<a id="tools"></a>
 
 ## 🛠️ `live2d-pipeline` MCP ツール一覧（全 20 種）
 
@@ -127,6 +146,7 @@ live2d-auto-pipeline/
 ├── SKILL.md                                   # 3 モード Agent Skill 仕様書
 ├── LICENSE                                    # MIT ライセンス
 ├── mcp_config.example.json                    # MCP 設定サンプル
+├── assets/                                    # アイコン、バナー、工程図、動作テスト画像
 ├── references/
 │   ├── layer_qa_checklist.md                  # Phase 3: 3× HD レイヤー検品・修正ガイド
 │   └── psd2live_rig_playbook.md               # Phase 4: Mode A/B リギング・リスク分岐・QA 手順書

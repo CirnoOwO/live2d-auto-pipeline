@@ -1,28 +1,25 @@
-<p align="center">
-  <img src="./assets/icon.png" width="128" height="128" alt="Live2D Auto Pipeline logo">
-</p>
+<h1 align="center">
+  <img src="./assets/banner.jpg" width="100%" alt="Live2D Auto Pipeline · Agent Skill + MCP">
+</h1>
 
 <p align="center">
   <b>English</b> | <a href="./README.zh-CN.md">简体中文</a> | <a href="./README.ja.md">日本語</a>
 </p>
 
-# Live2D Auto Pipeline v2.0 (3-Mode Agent Skill + MCP Server)
+<p align="center"><strong>Live2D Auto Pipeline v2.0</strong> · Turn a single front-facing illustration into a Live2D Cubism 5 model for VTube Studio, or take the layered PSD into Auto_Vtb for manual rigging.</p>
 
-> **Single front-facing anime illustration → 3× HD (`3840×3840` / `4096×4096` atlas) Live2D Cubism 5 model ready for VTube Studio — featuring 3 execution modes (Lightweight Mode A, Experimental Hand-Tracking Mode B, and Pre-Process GUI Handoff Mode C), unified install-root storage (zero `C:` drive bloat), automatic interference-risk detection, and a 20-tool MCP server.**
+<p align="center"><a href="#setup">Setup</a> &nbsp; · &nbsp; <a href="#preview">Rig previews</a> &nbsp; · &nbsp; <a href="#tools">MCP tools</a> &nbsp; · &nbsp; <a href="./SKILL.md">Agent skill</a></p>
 
----
+## Choose a workflow
 
-## ✨ Three Execution Modes
+![All modes split the illustration into layers, upscale them 3× and repair the PSD. A and B export models. C opens the PSD in Auto_Vtb.](./assets/workflow-en.png)
 
-| Mode | Tier & Cost | Scope | Arm / Shoulder / 10-Finger Rig? | Auto_Vtb GUI Handling |
-| :--- | :--- | :--- | :---: | :--- |
-| **Mode A — Lightweight Classic (Recommended)** | **Lightweight / Stable** — fast turnaround, low runtime & low token cost | Full pipeline (Phases 1–7) for face, head/body XYZ, hair, bust & skirt physics | **No** (lightweight classic VTuber rig) | Zero-GUI headless CLI (`--atlas 4096`), OR optional GUI + `psd2live` MCP studio polish |
-| **Mode B — Experimental Hand Tracking (Lab)** | **Experimental / Lab** — **stability not guaranteed**; significantly **higher runtime & token usage** than Mode A | Full Mode A + **automatic interference-risk scan** + articulated arms, elbow joint node, independent shrug (`2.2×`), `6×6` pinned-shoulder reach, unified `PalmFlip`-aware wrist (`0.0` forearm leak + exact Back-of-Hand local-Z compensation), `SIGNAL LOST` zero-deformity gate, 3-view Palm/Side/Back 10-finger rig & VTS hand-tracking injection | **Yes** (26 arm/hand params; **hat/cape/puffy-sleeve/prop fixes run ONLY when detected**) | Auto_Vtb GUI + `psd2live` MCP (plus optional 12s live VTS webcam calibration via `ws://127.0.0.1:8001`) |
-| **Mode C — Pre-Process & GUI Handoff** | **Pre-Process Only** | Pre-processing only: `see-through` split → GPU 3× SR → 3× HD layer QA/repair | User authors manually in Auto_Vtb | Automatically launches Auto_Vtb & loads the repaired 3× HD PSD (prompts **`Ctrl+O`** if focus is restricted); Phases 5–7 remain available after export |
+- **A · Standard** is the recommended starting point for face and body tracking with hair and clothing physics. Use the headless CLI for a quick export or refine the rig in the GUI.
+- **B · Experimental** adds articulated arms and ten-finger tracking. Allow extra time and tokens for the rig and check the poses manually.
+- **C · Manual** opens the repaired 3840 × 3840 PSD in Auto_Vtb. After exporting your rig, you can still run validation, icon generation and archiving.
 
----
-
-## ✨ Highlights
+<details>
+<summary>Layer preparation, rigging and export settings</summary>
 
 - **Shared High-Precision Pre-Processing (Phases 1–3)**:
   1. **Phase 1 — AI Layer Decomposition**: Runs [`see-through`](https://github.com/shitagaki-lab/see-through) (LayerDiff3D + Marigold) to split a single front-facing illustration into a `1280×1280` layered PSD.
@@ -38,9 +35,10 @@
 - **Packaging & Archival (Phases 5–7)**: Clean ASCII rename + JSON/4K atlas validation, `512×512` VTube Studio `icon.png` + `.vtube.json` auto-binding (`vts-webcam` primary + `mph-android` companion backup), zero-`C:`-bloat per-model `project/.auto_vtb_tmp` isolation, and mandatory editable project archival (`<CHAR_DIR>/project/`).
 - **Zero-Dependency Companion MCP Server (`live2d-pipeline` v2.0)**: Pure Python stdlib Stdio MCP server exposing **20 workflow tools** (including portable workspace discovery & UIA `project_open`/`project_export`).
 
----
+</details>
 
-## 🗺️ Pipeline Architecture
+<details>
+<summary>Step-by-step MCP calls for each mode</summary>
 
 ```text
 [Source Front-Facing Anime Illustration]
@@ -64,7 +62,26 @@
            Phases 5–7 + pipeline_vts_live_calibrate (optional) + pipeline_inject_vts_hand_tracking
 ```
 
----
+</details>
+
+<a id="preview"></a>
+
+## Mode B in motion
+
+![Eight rig tests with Hoshimi Akino, from a cheek pose to outstretched arms and tracking loss](./assets/arm-poses.jpg)
+
+Follow Akino’s right hand from her cheek to full extension across the top row. In the bottom-right frame, tracking drops out and both hands return to a relaxed, open pose.
+
+<details>
+<summary>See wrist rotation and thumbs-up tests</summary>
+
+![Back-of-hand views showing inward and outward tilt, a bent elbow and upright thumbs](./assets/wrist-poses.jpg)
+
+The top row tests wrist tilt and elbow flexion. The bottom row checks that the thumbs stay upright when the backs of the hands face the camera.
+
+</details>
+
+<a id="setup"></a>
 
 ## 📦 Prerequisites & Setup
 
@@ -120,6 +137,8 @@ All PSD2Live workspaces (`agent-workspaces/`, `tmp/`), VTS auth tokens (`vts_aut
 
 ---
 
+<a id="tools"></a>
+
 ## 🛠️ `live2d-pipeline` MCP Tools (20 Tools)
 
 | Tool Name | Mode / Phase | Description |
@@ -157,6 +176,7 @@ live2d-auto-pipeline/
 ├── SKILL.md                                   # Main 3-Mode Agent Skill specification
 ├── LICENSE                                    # MIT License
 ├── mcp_config.example.json                    # Example MCP registration config
+├── assets/                                    # Project icon, banner, workflow diagrams and pose tests
 ├── references/
 │   ├── layer_qa_checklist.md                  # Phase 3: 3× HD artwork QA & repair checklist
 │   └── psd2live_rig_playbook.md               # Phase 4: Mode A/B rigging, risk routing & QA playbook
