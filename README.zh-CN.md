@@ -1,4 +1,8 @@
 <p align="center">
+  <img src="./assets/icon.png" width="128" height="128" alt="Live2D Auto Pipeline 项目图标">
+</p>
+
+<p align="center">
   <a href="./README.md">English</a> | <b>简体中文</b> | <a href="./README.ja.md">日本語</a>
 </p>
 
