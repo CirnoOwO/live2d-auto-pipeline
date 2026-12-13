@@ -6,17 +6,19 @@
   <a href="./README.md">English</a> | <a href="./README.zh-CN.md">简体中文</a> | <b>日本語</b>
 </p>
 
-<p align="center"><strong>Live2D Auto Pipeline v2.0</strong> · 正面イラスト 1 枚から、VTube Studio で使える Live2D Cubism 5 モデルを作成できます。パーツ分けと修正を終えた PSD を使って、自分でリギングすることもできます。</p>
+<p align="center"><strong>Live2D Auto Pipeline v2.2</strong> · 正面イラスト 1 枚から、選択モードに応じたオンデマンド導入で Live2D Cubism 5 モデルを構築。ローカル <code>see-through</code> またはローカル分割・超解像不要の Nano Banana 高解像度パーツ生成に対応します。</p>
 
 <p align="center"><a href="#setup">セットアップ</a> &nbsp; · &nbsp; <a href="#preview">動作例</a> &nbsp; · &nbsp; <a href="#tools">MCP ツール</a> &nbsp; · &nbsp; <a href="./SKILL.md">スキル仕様</a></p>
 
 ## モードの選び方
 
-![全モードでパーツ分け、3 倍への拡大、レイヤーの確認と修正を行います。A と B はモデルを書き出し、C は Auto_Vtb で PSD を開きます。](./assets/workflow-ja.png)
+![正面イラスト 1 枚から、ローカル GPU（see-through + RealESRGAN）またはローカル分割・超解像不要の Mode D（Nano Banana 高精細分割）で統一 3840 × 3840 HD PSD を生成し、Mode A / B / C へ展開。任意アドオンでホットキー切替ポーズも追加可能。](./assets/workflow-ja.png)
 
 - **A · 標準（推奨）**　顔や体の動きに加え、髪や衣装の物理演算にも対応します。CLI で素早く書き出すか、GUI で細部を調整できます。
 - **B · ハンドトラッキング（実験版）**　腕と両手の指を動かしたい場合に選びます。処理時間とトークン消費が増えるため、書き出し前に各ポーズを目視で確認してください。
 - **C · 手動リギング**　修正済みの 3840 × 3840 のレイヤー付き PSD を Auto_Vtb で開きます。手動で書き出した後も、検証、アイコン生成、プロジェクトの保存を実行できます。
+- **D · Nano Banana 高解像度パーツ生成直結**　**ローカルの `see-through` や `RealESRGAN`（CUDA）の導入不要！** 最初から Nano Banana（`image-generator`）で高解像度パーツを並列生成し、軽量 CPU 処理（白背景デフリンジ＆ECC 位置合わせ）で `3840 × 3840` HD PSD を直接構築して Auto_Vtb へ読み込み、後続リギングと 1:1 輪郭仕上げまで一貫実行します。既存 `.psd2live` のホットスワップ仕上げにも対応。
+- **任意アドオン（全モード A / B / D で必要時のみ追加）**　ゲームパッド持ちモード（`Alt+G`、必須の **3× 拡大 5 本指グリップ解剖チェック**・親指隙間の閉領域白抜き・袖前後 3 層分割付き）などのホットキー切替ポーズ・小物追加は完全なオプションであり、要望があった場合のみ適用します。
 
 <details>
 <summary>パーツ分け・リギング・書き出しの設定</summary>
@@ -32,7 +34,10 @@
     - **ゆったり袖・フリル袖口（`has_puffy_sleeve_or_cuff`）**：延長ラウンド肩球（挙上時の肩分離防止）＋円形肘ノード＋**3 層サンドイッチ袖口分割**（広いフリルを手の後ろ、細いリボン前縁のみ手首前へ）。細袖・ノースリーブは分割せずそのまま自然に構築。
     - **腰の剛体小物・バッグ・杖（`has_rigid_side_props`）**：除外バウンディングボックスを自動抽出し、マント連動時のゴースト二重映りを防止。
   - **統一 `PalmFlip` 連動手首＆`SIGNAL LOST` ゲート**：前腕を完全分離（手首回転時の前腕変形 `0.0000` MAD）しつつ、VTS の手の甲視点におけるローカル Z 軸符号反転を自動補正（手の甲サムズアップ 👍 の正立と自然な内外傾きを実現、90° 折れを完全防止）。`HandPositionX` で肘を滑らかに外振り制御し、認識ロスト時（`ParamHandL/RFound = 0`）も綺麗な 5 本指パーへ自動復帰。
-- **外部依存ゼロの MCP サーバー（`live2d-pipeline` v2.0）**：Python 標準ライブラリのみで **20 個のワークフローツール**（環境自動検出・C ドライブ肥大化防止・UIA `project_open`/`project_export` 含む）を提供。
+- **Mode D Nano Banana 高解像度パーツ生成直結（`step4c_mode_d_studio_refinement.py`）**：
+  - **ローカル `see-through`・`RealESRGAN`/CUDA 不要！** Nano Banana（`image-generator`）で白背景の高精細パーツを並列生成 → 軽量 CPU 白背景マット抽出・厳格 1-CC・ROI/参照層 ECC 位置合わせ（`pipeline_matte_align_4k`、デフォルト `use_sr=false`）→ `3840×3840` HD PSD 直接構築（`pipeline_assemble_hd_psd`）→ Auto_Vtb 直接読込・A/B/C リギング・1:1 輪郭仕上げ・ピクセル監視削減（`pipeline_mode_d_sync_prune`）・IME 回避ハードウェア `Ctrl+G` 書き出し（`auto_vtb_export_hw_gui`）を実行します。
+- **任意アドオン（全モード A / B / D 共通）**：ゲームパッド持ち等のホットキー切替ポーズ（`split-pose-overlay` + `pipeline_inject_toggle_mode`）は完全オプションで、明示的な依頼時のみ追加します。
+- **外部依存ゼロの MCP サーバー（`live2d-pipeline` v2.2）**：Python 標準ライブラリのみで **25 個のワークフローツール**（環境自動検出・C ドライブ肥大化防止・UIA `project_open`/`project_export`・Mode D Nano Banana パーツ生成／PSD 構築／仕上げツール含む）を提供。
 
 </details>
 
@@ -41,6 +46,13 @@
 
 ```text
 [正面キャラクター立ち絵（PNG/JPG）]
+   │
+   ├──► Mode D（Nano Banana 高解像度パーツ生成 -> Auto_Vtb 直結 · ローカル see-through / SR 不要）:
+   │       Phase D1〜D2: pipeline_discover_environment(mode="D") -> Nano Banana 並列生成 -> pipeline_matte_align_4k（CPU）
+   │       Phase D3    : pipeline_assemble_hd_psd -> 3840×3840 HD PSD 構築 + 1:1 輪郭検品
+   │       Phase D4    : auto_vtb_open_psd -> 標準(A) / 手追(B) / 手動(C) リギング（＋任意ホットスワップ）
+   │       Phase D5    : auto_vtb_export_hw_gui -> Phase 5〜7
+   │       [任意アドオン（A/B/D 共通・要望時のみ）：ホットキー切替ポーズ／小物追加 -> pipeline_inject_toggle_mode]
    │
    ▼  Phase 1: see-through レイヤー分割（1280×1280 PSD）               [A / B / C 共通]
    ▼  Phase 2: GPU RealESRGAN 3× 超解像＆色味ロック（3840×3840 HD PSD） [A / B / C 共通]
@@ -65,18 +77,36 @@
 
 <a id="preview"></a>
 
-## Mode B の動作例
+## 動作・仕上げプレビュー
+
+### Mode D · Nano Banana 4K 分割＆1:1 輪郭仕上げ
+
+![Mode D 仕上げ後の星見秋乃 4 枚比較：3840 HD 全身リグ、帽子のつば・後ろ髪・襟の輪郭、挙上時の脇・肘・袖口、太もも・スカート裾の連続輪郭](./assets/mode-d-showcase.jpg)
+
+**Mode D**（Nano Banana 高精細パーツ生成＋全モデル 1:1 輪郭仕上げ）による仕上がり。帽子のつば・後ろ髪・襟・挙上時の脇や肘の袖口・太ももとスカート裾まで途切れのない均一な輪郭線を保っています。
+
+### 任意アドオン · ホットキー切替 5 本指ゲームパッドモード（`Alt+G`）
+
+![通常モード、Alt+G ゲームパッドモード、3× 拡大 5 本指グリップ解剖チェックの 3 枚比較](./assets/gamepad-addon.jpg)
+
+Mode A / B / D いずれのリグにも要望時のみ追加可能。VTube Studio で **`Alt+G`** を押すと手追従を自動停止してコントローラー保持ポーズへ滑らかに切り替わり、**3× 拡大 5 本指チェック**で両手 5 本の自然なグリップと親指隙間の透過を保証します。
+
+### Mode B · 多関節腕＆10 本指ハンドトラッキング
 
 ![星見秋乃の動作テスト。頬に添えた手を外側へ伸ばす動きと、追跡が途切れたときの姿勢など全 8 例](./assets/arm-poses.jpg)
 
 上段の最初の 3 コマでは、秋乃が右手を頬から離すにつれて肘が伸びていきます。右下は追跡が途切れた場面で、両腕が下がり、指が自然に開きます。
 
 <details>
-<summary>手首の傾きとサムズアップのテストを見る</summary>
+<summary>手首の傾き・サムズアップ・Auto_Vtb ライブ画面を見る</summary>
 
 ![手の甲をカメラに向けた状態での手首の傾き、肘の曲げ伸ばし、サムズアップの例](./assets/wrist-poses.jpg)
 
 上段では手首の傾きと肘の曲がり方を、下段では手の甲をカメラに向けても左右の親指が上を向くかを確認しています。
+
+![123 デフォーマ・113 レイヤー・63 パラメータと MCP ライブレンダリングログを備えた Auto_Vtb 画面](./assets/auto-vtb-studio.jpg)
+
+**Auto_Vtb** ライブ画面：`123` デフォーマ、`113` レイヤー、`63` パラメータ、MCP レンダリング検品ログ、Cubism 5（`moc3` / `cmo3` / `json`）書き出し UI。
 
 </details>
 
@@ -84,7 +114,9 @@
 
 ## 📦 セットアップ & 環境変数
 
-1. 必要な外部環境：**[see-through](https://github.com/shitagaki-lab/see-through)**（CUDA Python venv + `scipy`/`psd-tools`）、**[Auto_Vtb_beta（2.4 beta）](https://github.com/lTwTlol/Auto_Vtb_beta)**（親プロジェクト **[psd2live](https://github.com/tsunehimatoi/psd2live)**）、**Java 21+**、`RealESRGAN_x4plus_anime_6B.pth`（初回自動取得）。
+1. **選択モード別オンデマンド導入**（エージェントが `pipeline_discover_environment(mode=<A|B|C|D>)` で必要分のみ判定）：
+   - **Mode D（Nano Banana）**：**[Auto_Vtb_beta（2.4 beta）](https://github.com/lTwTlol/Auto_Vtb_beta)**＋軽量 CPU Python（`pillow`・`numpy`・`scipy`・`opencv-python`・`psd-tools`）のみ。**ローカルの `see-through` や `RealESRGAN`/CUDA は不要**です。
+   - **Mode A / B / C**：上記に加えて **[see-through](https://github.com/shitagaki-lab/see-through)**（CUDA Python venv）・`RealESRGAN_x4plus_anime_6B.pth`（初回自動取得）・Mode A ヘッドレス時のみ **Java 21+**。
 2. クローンと MCP 登録（[mcp_config.example.json](./mcp_config.example.json) 参照）：
    ```bash
    git clone https://github.com/CirnoOwO/live2d-auto-pipeline.git
@@ -109,11 +141,11 @@
 
 <a id="tools"></a>
 
-## 🛠️ `live2d-pipeline` MCP ツール一覧（全 20 種）
+## 🛠️ `live2d-pipeline` MCP ツール一覧（全 25 種）
 
 | ツール名 | モード / 段階 | 機能概要 |
 | :--- | :---: | :--- |
-| `pipeline_discover_environment` | 環境検出 | ローカルの `Auto_Vtb`・`see-through`・CUDA venv・`PSD2Live`・VTS フォルダを自動検出 |
+| `pipeline_discover_environment` | 環境検出 | ローカルの `Auto_Vtb`・Python・`PSD2Live`・VTS フォルダと**選択モード別の必要モジュール状態**（`A/B/C/D`）を自動検出 |
 | `pipeline_cleanup_auto_vtb_temp` | 保守管理 | `C:` や `.auto_vtb_tmp` / `PSD2Live/tmp` の残留キャッシュを安全削除し使用量を報告 |
 | `project_open` | Mode A/B/C | Windows UIA で `.psd2live` / `.psd` を開き、データドライブ一時ディレクトリ隔離を適用 |
 | `project_export` | Mode A/B | Windows UIA（`Ctrl+Shift+G`）で Cubism 5 モデルを書き出し `.moc3` 完了を待機 |
@@ -133,6 +165,11 @@
 | `pipeline_vts_live_calibrate` | Mode B / 7B | VTS Public API（`ws://127.0.0.1:8001`）で左右高さ差・外振り・正反手 `AngleX` をライブ計測 |
 | `pipeline_inject_vts_hand_tracking` | Mode B / 7B | `vts-webcam`（主）または `mph-android`（予備）のハンドトラッキング設定を注入 |
 | `pipeline_archive_project` | Phase 7 | `_3x_HD.psd`・`.cmo3`・`.psd2live.json`・修正済み PNG・スクリプトをアーカイブ |
+| `pipeline_matte_align_4k` | Mode D | CPU 白背景マット抽出・厳格 1-CC・ROI/参照層 ECC 位置合わせ（デフォルト超解像不要・`use_sr` 任意） |
+| `pipeline_assemble_hd_psd` | Mode D | Nano Banana パーツを `3840×3840` Auto_Vtb HD PSD へ直接組み立て＆検品画像出力 |
+| `pipeline_mode_d_sync_prune` | Mode D | マニフェスト一括差し替え・ピクセル監視ロールバック付き不要レイヤー削減・不透明度ロック・BBox 監査 |
+| `pipeline_inject_toggle_mode` | 任意アドオン | *（A/B/D 共通・要望時のみ）* ホットキー切替ポーズ表情（例：ゲームパッド `Alt+G`）を `.model3.json` / `.vtube.json` へ登録 |
+| `auto_vtb_export_hw_gui` | Mode D / 書き出し | IME 干渉を回避する Win32 ハードウェア `Ctrl+G` Auto_Vtb 書き出し |
 
 ---
 
@@ -143,17 +180,18 @@ live2d-auto-pipeline/
 ├── README.md                                  # 英語ドキュメント（デフォルト）
 ├── README.zh-CN.md                            # 簡体字中国語ドキュメント
 ├── README.ja.md                               # 日本語ドキュメント
-├── SKILL.md                                   # 3 モード Agent Skill 仕様書
+├── SKILL.md                                   # 4 モード Agent Skill 仕様書
 ├── LICENSE                                    # MIT ライセンス
 ├── mcp_config.example.json                    # MCP 設定サンプル
 ├── assets/                                    # アイコン、バナー、工程図、動作テスト画像
 ├── references/
 │   ├── layer_qa_checklist.md                  # Phase 3: 3× HD レイヤー検品・修正ガイド
-│   └── psd2live_rig_playbook.md               # Phase 4: Mode A/B リギング・リスク分岐・QA 手順書
+│   ├── psd2live_rig_playbook.md               # Phase 4: Mode A/B リギング・リスク分岐・QA 手順書
+│   └── mode_d_refinement_playbook.md          # Mode D: 生成 4K 仕上げ・輪郭監査・切替ポーズ手順書
 ├── resources/
 │   └── .gitkeep                               # RealESRGAN_x4plus_anime_6B.pth（自動取得）
 └── scripts/
-    ├── live2d_pipeline_mcp.py                 # 依存ゼロ Stdio MCP サーバー（20 ツール）
+    ├── live2d_pipeline_mcp.py                 # 依存ゼロ Stdio MCP サーバー（25 ツール）
     ├── psd2live_mcp_client.py                 # Auto_Vtb psd2live HTTP クライアント
     ├── workspace_discovery.py                 # 環境・PSD2Live ルート自動検出モジュール
     ├── step1_seethrough_split.py              # Phase 1: see-through 分割ラッパー
@@ -162,6 +200,7 @@ live2d-auto-pipeline/
     ├── step4_auto_vtb_bridge.py               # Phase 4 & 7: Auto_Vtb CLI/GUI/UIA ブリッジ＆アーカイブ
     ├── step4a_prep_arm_hand_assets.py         # Phase 4A（Mode B）: 汎用腕・3 視点手パーツ生成
     ├── step4b_articulated_arms_hands.py       # Phase 4B（Mode B）: リスク連動多関節腕＆10 本指リギング
+    ├── step4c_mode_d_studio_refinement.py     # Mode D: 4K マット位置合わせ・ポーズ分割・監視削減・切替注入
     ├── step5_rename_cubism_model.py           # Phase 5: Cubism 5 リネーム＆整合性チェッカー
     ├── step6_generate_vts_icon.py             # Phase 6: VTube Studio アイコン＆.vtube.json 生成
     ├── step7_vts_hand_tracking.py             # Phase 7B（Mode B）: VTS カメラ/Android ハンド追従注入

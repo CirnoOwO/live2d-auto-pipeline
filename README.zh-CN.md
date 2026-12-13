@@ -6,17 +6,19 @@
   <a href="./README.md">English</a> | <b>简体中文</b> | <a href="./README.ja.md">日本語</a>
 </p>
 
-<p align="center"><strong>Live2D Auto Pipeline v2.0</strong> · 从一张正面立绘出发，生成可在 VTube Studio 中使用的 Live2D Cubism 5 模型，也可以在拆层和修图后接手绑定。</p>
+<p align="center"><strong>Live2D Auto Pipeline v2.2</strong> · 从一张正面立绘出发，支持按需安装本地模块：可选本地 <code>see-through</code> 或零本地拆图/超分的 Nano Banana 高清生成式拆图直导 Auto_Vtb，完成全套绑定与精修并打包至 VTube Studio。</p>
 
 <p align="center"><a href="#setup">安装配置</a> &nbsp; · &nbsp; <a href="#preview">动作预览</a> &nbsp; · &nbsp; <a href="#tools">MCP 工具</a> &nbsp; · &nbsp; <a href="./SKILL.md">技能说明</a></p>
 
 ## 选一条适合你的路线
 
-![三种模式都先拆层、放大至 3 倍、检查并修复图层。A 和 B 导出模型，C 将分层 PSD 交给 Auto_Vtb。](./assets/workflow-zh-CN.png)
+![从单张正面立绘出发，可选本地 GPU（see-through + RealESRGAN）或免本地拆图与超分的 Mode D（Nano Banana 高清拆图）生成统一 3840 × 3840 HD PSD，进入 Mode A / B / C 绑骨，并可按需附加快捷键姿态扩展。](./assets/workflow-zh-CN.png)
 
 - **A · 标准绑定（推荐）**　日常面捕选 A，包含头身联动和头发、服装物理。可以用命令行快速导出，也可以打开图形界面精修。
 - **B · 实验手追**　需要手臂和十指跟踪时选 B。绑定耗时更长，消耗更多 Token，导出前要逐一检查动作。
 - **C · 手动绑定**　想自己绑模型，选 C。程序会在 Auto_Vtb 中打开修好的 3840 × 3840 分层 PSD。手动导出后仍可运行校验、生成图标和归档工程。
+- **D · Nano Banana 高清生成式拆图直导**　**无需安装本地 `see-through` 拆图与 `RealESRGAN` 超分**！直接启用 Nano Banana（`image-generator`）并行生成高分辨率干净拆图，经轻量 CPU 白底去边与 ECC 对齐直接组装 `3840 × 3840` HD PSD 导入 Auto_Vtb 并衔接后续绑骨与全模型 1:1 轮廓精修；同样支持对已有 `.psd2live` 工程做热替换精修与哨兵瘦身。
+- **可选扩展项（任意模式 A / B / D 按需启用）**　手柄模式等快捷键切换姿态/道具扩展（如 `Alt+G` 握柄模式，内置强制 **3× 放大五指握持解剖复核**、拇指缝封闭白底抠除与袖口三层前后拆叠）为纯可选项，仅在你明确提出需求时附加到任意已完成绑定的模型上。
 
 <details>
 <summary>查看拆层、绑定和导出参数</summary>
@@ -33,15 +35,25 @@
     - **腰侧刚性挂件 / 挎包 / 魔杖（`has_rigid_side_props`）**：自动提取道具包围盒写入披风背排除区（零重影）。
   - **统一 `PalmFlip` 感知手腕 & `SIGNAL LOST` 门控**：彻底解耦前臂（弯腕时前臂 `0.0000` 像素串扰），自动补偿 VTS 手背视角下局部 Z 轴符号翻转（实现手背竖直点赞 👍 与自然外/内摆，彻底杜绝 90° 折腕戳眼）；`HandPositionX` 动态驱动肘部实现红→蓝骨架顺滑外摆；丢手时（`ParamHandL/RFound = 0`）即使 VTS 开「保持动作」也自动归位为完整五指自然张开的正手。
 - **标准化打包、防 C 盘膨胀与工程留存（阶段 5–7）**：英文规范重命名 + 4K 贴图集与 `.cdi3`/`.moc3` 62 参数校验、`512×512` `icon.png` + `.vtube.json` 自动绑定（摄像头主配 + MediaPipe Android 备用配置）、`<角色目录>/project/.auto_vtb_tmp/` 临时目录隔离（零 C 盘膨胀）、`<角色目录>/project/` 强制工程归档。
-- **零依赖伴生 MCP 服务器（`live2d-pipeline` v2.0）**：纯 Python 标准库实现，提供 **20 个端到端 MCP 工具**（含跨用户环境自动发现与 UIA `project_open`/`project_export`）。
+- **Mode D Nano Banana 高清拆图直导与商业级精修（`step4c_mode_d_studio_refinement.py`）**：
+  - **免安装本地 `see-through` 与 `RealESRGAN`/CUDA**！直接启用 Nano Banana（`image-generator`）并行生成纯白底高清分层原件 → 轻量 CPU 白底联通抠图去边 + 严格 1-CC + 主立绘 ROI/参考层 ECC 对齐（`pipeline_matte_align_4k`，默认 `use_sr=false`）→ 直接组装 `3840×3840` HD PSD（`pipeline_assemble_hd_psd`）→ 一步导入 Auto_Vtb 衔接常规/手追/手动绑骨、全模型 1:1 轮廓精修、像素哨兵防漂移热替换瘦身（`pipeline_mode_d_sync_prune`）及硬件 `Ctrl+G` 导出（`auto_vtb_export_hw_gui`）。
+- **可选扩展项（任意模式 A / B / D 通用）**：手柄等快捷键切换姿态/道具扩展（`split-pose-overlay` + `pipeline_inject_toggle_mode`，如 `Alt+G` 切换）严格作为按需可选项，不与任何模式强绑定。
+- **零依赖伴生 MCP 服务器（`live2d-pipeline` v2.2）**：纯 Python 标准库实现，提供 **25 个端到端 MCP 工具**（含跨用户环境自动发现、UIA `project_open`/`project_export` 与 Mode D Nano Banana 拆图/组 PSD/精修工具集）。
 
 </details>
 
 <details>
-<summary>查看三种模式的 MCP 调用顺序</summary>
+<summary>查看四种模式的 MCP 调用顺序</summary>
 
 ```text
 [单张正面动漫立绘]
+   │
+   ├──► Mode D（Nano Banana 高清拆图直导 Auto_Vtb · 免装本地 see-through 与超分）：
+   │       阶段 D1–D2：pipeline_discover_environment(mode="D") -> 并行 Nano Banana 拆图 -> pipeline_matte_align_4k（纯 CPU）
+   │       阶段 D3   ：pipeline_assemble_hd_psd -> 直接组装 3840×3840 HD PSD + 1:1 轮廓预检
+   │       阶段 D4   ：auto_vtb_open_psd 直导 Auto_Vtb -> 衔接标准(A)/手追(B)/手动(C)绑骨（及可选热替换瘦身）
+   │       阶段 D5   ：auto_vtb_export_hw_gui -> 阶段 5–7
+   │       [纯可选扩展（任意模式 A/B/D 按需添加）：快捷键姿态/道具模式，如手柄模式 Alt+G -> pipeline_inject_toggle_mode]
    │
    ▼  阶段 1：see-through 自动拆层（1280×1280 PSD）                  [A / B / C 共用]
    ▼  阶段 2：GPU RealESRGAN 3× 锁色超分（3840×3840 HD PSD）         [A / B / C 共用]
@@ -66,18 +78,36 @@
 
 <a id="preview"></a>
 
-## Mode B 动作预览
+## 实测效果预览
+
+### Mode D · Nano Banana 4K 拆图与全模型 1:1 轮廓精修
+
+![星见秋乃在 Mode D 精修后的四联实拍：3840 高清全身绑定、帽檐/后发/衣领细节、抬手腋下/肘部/袖口连贯描边，以及连续平滑的大腿与裙摆轮廓](./assets/mode-d-showcase.jpg)
+
+基于 **Mode D**（Nano Banana 高清分层 + 全模型 1:1 轮廓清理）制作：帽檐、后发发梢、领口弧线、抬手腋下与肘部袖口、大腿与裙摆边缘均保持干净连续的动漫暗色描边，无断线、杂块与穿模。
+
+### 可选扩展 · 快捷键切换五指手柄直播模式（`Alt+G`）
+
+![常规模式、Alt+G 手柄模式与 3× 放大五指握持解剖复核三联对比图，展示双手完整自然的五指握持与透明拇指缝](./assets/gamepad-addon.jpg)
+
+任意 Mode A / B / D 模型均可按需附加：在 VTube Studio 中按 **`Alt+G`** 丝滑切入手柄直播姿态（自动屏蔽双手追踪、保留呼吸微晃），并经 **3× 放大五指握持复核**确保双手均为自然贴合的 5 根手指与透视背心的干净拇指缝。
+
+### Mode B · 全关节手臂与十指手追
 
 ![星见秋乃的八个绑定测试姿势，展示手臂从脸颊向外展开，以及跟踪丢失后的复位](./assets/arm-poses.jpg)
 
 看上排前三帧，秋乃的右手从脸颊旁向外伸，手肘跟着展开。右下角模拟跟踪信号丢失，双手自然放下，五指张开。
 
 <details>
-<summary>展开查看手腕翻转与竖拇指测试</summary>
+<summary>展开查看手腕翻转、竖拇指测试与 Auto_Vtb 实时工作区截图</summary>
 
 ![手背朝向镜头时的手腕内外倾、屈肘和竖拇指姿势](./assets/wrist-poses.jpg)
 
 上排检查手腕倾斜和屈肘，下排检查手背朝向镜头时，左右手的拇指能否保持朝上。
+
+![Auto_Vtb 桌面工作区实时运行截图：123 个变形器、113 个图层、63 个参数与 Agent MCP 实时渲染日志](./assets/auto-vtb-studio.jpg)
+
+**Auto_Vtb** 实时工作区总览：包含 `123` 个变形器、`113` 个图层、`63` 个参数、MCP 渲染预览日志与 Cubism 5（`moc3` / `cmo3` / `json`）一键导出面板。
 
 </details>
 
@@ -85,11 +115,16 @@
 
 ## 📦 环境准备与配置
 
-### 1. 上游依赖项
-1. **[see-through](https://github.com/shitagaki-lab/see-through)**：CUDA GPU Python 虚拟环境（`torch`、`pillow`、`opencv-python`、`numpy`、`scipy`、`psd-tools`）及本地模型权重。
-2. **[Auto_Vtb_beta（2.4 beta 版）](https://github.com/lTwTlol/Auto_Vtb_beta)**（基于母项目 **[psd2live](https://github.com/tsunehimatoi/psd2live)**）。
-3. **Java 21+**：用于 Mode A 无头 CLI 导出。
-4. **RealESRGAN Anime 6B 权重**：首次运行自动下载至 `resources/RealESRGAN_x4plus_anime_6B.pth`。
+### 1. 按所选模式按需安装本地模块（避免多余下载）
+导入 Skill 后**先确定使用模式**，Agent 会调用 `pipeline_discover_environment(mode=<A|B|C|D>)` 仅检查并提示安装该模式真正需要的本地组件：
+
+| 本地模块 | Mode A / B / C | Mode D（Nano Banana） |
+| :--- | :---: | :---: |
+| **[Auto_Vtb_beta（2.4 beta 版）](https://github.com/lTwTlol/Auto_Vtb_beta)**（基于 **[psd2live](https://github.com/tsunehimatoi/psd2live)**） | 必需 | **必需** |
+| **轻量 Python 依赖**（`pillow`、`numpy`、`scipy`、`opencv-python`、`psd-tools`） | 随 `see-through` 环境安装 | **必需**（纯 CPU ~150 MB） |
+| **[see-through](https://github.com/shitagaki-lab/see-through)**（CUDA PyTorch + LayerDiff3D + Marigold） | 必需 | **无需安装** |
+| **`RealESRGAN_x4plus_anime_6B.pth`**（本地 3×/4× GPU 超分） | 必需 | **无需安装** *（仅手动 `--use-sr` 时可选）* |
+| **Java 21+** | 仅 Mode A 无头 CLI 需要 | 可选 |
 
 ### 2. 安装与 MCP 注册
 ```bash
@@ -107,11 +142,11 @@ git clone https://github.com/CirnoOwO/live2d-auto-pipeline.git
       }
     },
     "live2d-pipeline": {
-      "command": "<SEETHROUGH虚拟环境路径>\\Scripts\\python.exe",
+      "command": "<PYTHON或SEETHROUGH虚拟环境路径>\\python.exe",
       "args": ["<本仓库路径>\\scripts\\live2d_pipeline_mcp.py"],
       "env": {
-        "SEETHROUGH_DIR": "<SEETHROUGH仓库路径>",
-        "AUTO_VTB_DIR": "<AUTO_VTB_2.4_BETA目录>"
+        "AUTO_VTB_DIR": "<AUTO_VTB_2.4_BETA目录>",
+        "SEETHROUGH_DIR": "<仅Mode_A/B/C需要，Mode_D可留空>"
       }
     }
   }
@@ -139,11 +174,11 @@ git clone https://github.com/CirnoOwO/live2d-auto-pipeline.git
 
 <a id="tools"></a>
 
-## 🛠️ `live2d-pipeline` MCP 工具清单（共 20 个）
+## 🛠️ `live2d-pipeline` MCP 工具清单（共 25 个）
 
 | 工具名称 | 模式 / 阶段 | 功能说明 |
 | :--- | :---: | :--- |
-| `pipeline_discover_environment` | 环境发现 | 自动发现本机 `Auto_Vtb`、`see-through`、CUDA venv、`PSD2Live` 工作区与 VTS 目录 |
+| `pipeline_discover_environment` | 环境发现 | 自动发现本机 `Auto_Vtb`、Python、`PSD2Live` 工作区、VTS 目录及**按模式按需依赖检查**（`A/B/C/D`） |
 | `pipeline_cleanup_auto_vtb_temp` | 防膨胀维护 | 安全清理 `C:` 及工程 `.auto_vtb_tmp` / `PSD2Live/tmp` 残留并汇报 `agent-workspaces` 体积 |
 | `project_open` | Mode A/B/C | 通过 Windows UIA 打开 `.psd2live` 或 `.psd`，并强制启用数据盘临时目录隔离 |
 | `project_export` | Mode A/B | 通过 Windows UIA（`Ctrl+Shift+G`）导出 Cubism 5 模型并等待 `.moc3` 写入完成 |
@@ -163,6 +198,11 @@ git clone https://github.com/CirnoOwO/live2d-auto-pipeline.git
 | `pipeline_vts_live_calibrate` | Mode B / 7B | 通过 VTS 公共 API（`ws://127.0.0.1:8001`）实时录窗校准左右高度差、外摆与正反手阈值 |
 | `pipeline_inject_vts_hand_tracking` | Mode B / 7B | 注入 VTS 摄像头主配（`vts-webcam`）或手机 App 备用（`mph-android`）手追配置 |
 | `pipeline_archive_project` | 阶段 7 | 归档 `_3x_HD.psd`、`.cmo3`、`.psd2live.json`、单层 PNG 与修复脚本 |
+| `pipeline_matte_align_4k` | Mode D | 纯 CPU 白底联通抠图去边 + 严格 1-CC + 主立绘 ROI/参考层 ECC 对齐（默认免本地超分，可选 `use_sr`） |
+| `pipeline_assemble_hd_psd` | Mode D | 将 Nano Banana 对齐后的高清图层直接组装为 `3840×3840` Auto_Vtb HD PSD 并输出质检图 |
+| `pipeline_mode_d_sync_prune` | Mode D | 清单驱动热替换图层 + 像素哨兵防漂移安全删废层 + 透明度锁定 + 逐层包围盒审计 |
+| `pipeline_inject_toggle_mode` | 可选扩展 | *（任意模式 A/B/D 按需启用）* 生成并注册快捷键切换姿态表情（如手柄模式 `Alt+G`）至 `.model3.json` 与 `.vtube.json` |
+| `auto_vtb_export_hw_gui` | Mode D / 导出 | Win32 硬件级 `Ctrl+G` 触发 Auto_Vtb 导出（免受中文输入法吞键影响） |
 
 ---
 
@@ -173,17 +213,18 @@ live2d-auto-pipeline/
 ├── README.md                                  # 英文文档（默认）
 ├── README.zh-CN.md                            # 简体中文文档
 ├── README.ja.md                               # 日文文档
-├── SKILL.md                                   # 三模式 Agent Skill 核心规范
+├── SKILL.md                                   # 四模式 Agent Skill 核心规范
 ├── LICENSE                                    # MIT 开源协议
 ├── mcp_config.example.json                    # MCP 配置示例
 ├── assets/                                    # 项目图标、页眉、流程图与动作测试图
 ├── references/
 │   ├── layer_qa_checklist.md                  # 阶段 3：3× 高清图层质检与修复清单
-│   └── psd2live_rig_playbook.md               # 阶段 4：Mode A/B 绑骨、风险路由与 QA 手册
+│   ├── psd2live_rig_playbook.md               # 阶段 4：Mode A/B 绑骨、风险路由与 QA 手册
+│   └── mode_d_refinement_playbook.md          # Mode D：生成式 4K 精修、全模型轮廓审计与快捷键姿态手册
 ├── resources/
 │   └── .gitkeep                               # 放置 RealESRGAN_x4plus_anime_6B.pth（自动下载）
 └── scripts/
-    ├── live2d_pipeline_mcp.py                 # 零依赖 Stdio MCP 服务器（20 个工具）
+    ├── live2d_pipeline_mcp.py                 # 零依赖 Stdio MCP 服务器（25 个工具）
     ├── psd2live_mcp_client.py                 # Auto_Vtb psd2live Streamable HTTP 客户端
     ├── workspace_discovery.py                 # 跨用户环境与 PSD2Live 工程安装根目录自动发现
     ├── step1_seethrough_split.py              # 阶段 1：see-through 拆层封装
@@ -192,6 +233,7 @@ live2d-auto-pipeline/
     ├── step4_auto_vtb_bridge.py               # 阶段 4 与 7：Auto_Vtb CLI/GUI/UIA 桥接、防 C 盘膨胀与归档
     ├── step4a_prep_arm_hand_assets.py         # 阶段 4A（Mode B）：通用手臂分段与三视角手掌构建
     ├── step4b_articulated_arms_hands.py       # 阶段 4B（Mode B）：风险驱动全关节手臂与十指绑定
+    ├── step4c_mode_d_studio_refinement.py     # Mode D：4K 抠图对齐、姿态拆分、哨兵瘦身与热键模式注入
     ├── step5_rename_cubism_model.py           # 阶段 5：Cubism 5 重命名与完整性校验
     ├── step6_generate_vts_icon.py             # 阶段 6：VTube Studio 图标与 .vtube.json 生成
     ├── step7_vts_hand_tracking.py             # 阶段 7B（Mode B）：VTS 摄像头/手机手追注入

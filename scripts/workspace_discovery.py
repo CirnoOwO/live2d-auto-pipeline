@@ -282,7 +282,88 @@ def discover_vts_models_dir() -> str:
     return ""
 
 
-def discover_environment() -> dict:
+def _check_python_modules(py_exe: str, modules: list[str]) -> dict[str, bool]:
+    """Check whether required lightweight Python packages are importable in py_exe."""
+    if not py_exe:
+        return {m: False for m in modules}
+    code = (
+        "import importlib.util, json; "
+        f"mods = {modules!r}; "
+        "print(json.dumps({m: bool(importlib.util.find_spec(m)) for m in mods}))"
+    )
+    try:
+        p = subprocess.run([py_exe, "-c", code], capture_output=True, text=True, timeout=8)
+        if p.returncode == 0 and p.stdout.strip():
+            return json.loads(p.stdout.strip())
+    except Exception:
+        pass
+    return {m: False for m in modules}
+
+
+def check_mode_dependencies(mode: str, env: dict) -> dict:
+    """Evaluate strictly the local dependencies required for the chosen mode (A/B/C/D).
+
+    Prevents unnecessary installation of heavy local modules (e.g., Mode D requires
+    NEITHER local `see-through` NOR local `RealESRGAN`/CUDA PyTorch!).
+    """
+    m = (mode or "").strip().upper()
+    if m.startswith("MODE "):
+        m = m[5:].strip()
+    if m not in ("A", "B", "C", "D"):
+        return {}
+
+    realesrgan_weights = os.environ.get(
+        "REALESRGAN_WEIGHTS",
+        osp.join(SKILL_DIR, "resources", "RealESRGAN_x4plus_anime_6B.pth"),
+    )
+    has_auto_vtb = bool(env.get("auto_vtb_exe") and osp.isfile(env["auto_vtb_exe"]))
+    has_seethrough = bool(env.get("seethrough_dir") and osp.isdir(env["seethrough_dir"]))
+    has_sr_weights = bool(realesrgan_weights and osp.isfile(realesrgan_weights))
+
+    py_exe = env.get("python_exe", sys.executable)
+    light_mods = _check_python_modules(py_exe, ["PIL", "numpy", "scipy", "cv2", "psd_tools"])
+    missing_py = [k for k, ok in light_mods.items() if not ok]
+
+    missing_required = []
+    skipped_modules = []
+    install_hints = []
+
+    if not has_auto_vtb:
+        missing_required.append("Auto_Vtb")
+        install_hints.append("Install Auto_Vtb_beta (2.4 beta) and set AUTO_VTB_DIR if not auto-discovered.")
+
+    if missing_py:
+        pkg_map = {"PIL": "pillow", "cv2": "opencv-python", "psd_tools": "psd-tools"}
+        pip_pkgs = " ".join(pkg_map.get(k, k) for k in missing_py)
+        missing_required.append(f"python_packages({','.join(missing_py)})")
+        install_hints.append(f"pip install {pip_pkgs}")
+
+    if m in ("A", "B", "C"):
+        if not has_seethrough:
+            missing_required.append("see-through")
+            install_hints.append("Clone and set up https://github.com/shitagaki-lab/see-through (CUDA venv) and set SEETHROUGH_DIR.")
+        if not has_sr_weights:
+            missing_required.append("RealESRGAN_x4plus_anime_6B.pth")
+            install_hints.append("Download RealESRGAN_x4plus_anime_6B.pth (auto-downloaded on first Mode A/B/C run into resources/).")
+    elif m == "D":
+        # Mode D uses Nano Banana directly — ZERO local see-through or RealESRGAN/CUDA required!
+        skipped_modules = ["see-through (not required for Mode D)", "RealESRGAN / CUDA PyTorch (not required for Mode D; optional opt-in via --use-sr)"]
+
+    return {
+        "mode": m,
+        "ready": len(missing_required) == 0,
+        "required_installed": {
+            "auto_vtb": has_auto_vtb,
+            "python_lightweight_pkgs": light_mods,
+            **({"see_through": has_seethrough, "realesrgan_weights": has_sr_weights} if m in ("A", "B", "C") else {}),
+        },
+        "skipped_not_needed": skipped_modules,
+        "missing_required": missing_required,
+        "install_hints": install_hints,
+    }
+
+
+def discover_environment(mode: str = "") -> dict:
     auto_vtb = discover_auto_vtb_dir()
     seethrough = discover_seethrough_dir()
     py_exe = discover_python_exe(seethrough)
@@ -290,7 +371,7 @@ def discover_environment() -> dict:
     ws_root = discover_workspace_root()
     psd2live_data = discover_psd2live_data_dir()
     vts_models = discover_vts_models_dir()
-    return {
+    env = {
         "ok": True,
         "skill_dir": SKILL_DIR,
         "cwd": os.getcwd(),
@@ -306,7 +387,16 @@ def discover_environment() -> dict:
         "project_root": proj_root,
         "vts_models_dir": vts_models,
     }
+    if mode:
+        env["mode_readiness"] = check_mode_dependencies(mode, env)
+    else:
+        env["mode_readiness"] = {m: check_mode_dependencies(m, env) for m in ("A", "B", "C", "D")}
+    return env
 
 
 if __name__ == "__main__":
-    print(json.dumps(discover_environment(), indent=2, ensure_ascii=False))
+    import argparse
+    ap = argparse.ArgumentParser(description="Discover local Live2D environment and mode-gated dependency readiness")
+    ap.add_argument("--mode", default="", help="Optional mode filter: A, B, C, or D")
+    a = ap.parse_args()
+    print(json.dumps(discover_environment(mode=a.mode), indent=2, ensure_ascii=False))

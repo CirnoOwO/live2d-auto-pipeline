@@ -7,13 +7,13 @@
       }
     },
     "live2d-pipeline": {
-      "command": "<PATH_TO_SEETHROUGH_VENV>/Scripts/python.exe",
+      "command": "<PATH_TO_PYTHON_OR_SEETHROUGH_VENV>/python.exe",
       "args": [
         "<PATH_TO_THIS_REPO>/scripts/live2d_pipeline_mcp.py"
       ],
       "env": {
-        "SEETHROUGH_DIR": "<PATH_TO_SEETHROUGH_REPO>",
-        "AUTO_VTB_DIR": "<PATH_TO_AUTO_VTB_DIR>"
+        "AUTO_VTB_DIR": "<PATH_TO_AUTO_VTB_DIR>",
+        "SEETHROUGH_DIR": "<OPTIONAL_ONLY_FOR_MODES_A_B_C>"
       }
     }
   }

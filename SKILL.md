@@ -1,24 +1,40 @@
 ---
 name: live2d-auto-pipeline
 description: >-
-  End-to-end 3-mode Live2D Cubism 5 production pipeline turning a single front-facing anime
+  End-to-end 4-mode Live2D Cubism 5 production pipeline turning a single front-facing anime
   illustration into a 3x HD (3840x3840 / 4096x4096 atlas) VTube Studio model.
-  Mode A (Lightweight / Recommended Stable): Classic face/body/physics rig (no articulated arm/hand rig;
-  fast headless CLI or standard MCP polish with low runtime and token cost).
-  Mode B (Experimental / Lab): Full articulated arms, elbow joint node, independent shrug,
-  SIGNAL-LOST Found gate, 3-view 10-finger hand tracking, and automatic interference-risk detection
-  (stability is not guaranteed; substantially higher wall-clock time and token usage than Mode A).
+  Mode A (Lightweight / Recommended Stable): see-through split -> 3x SR -> classic face/body/physics rig
+  (no articulated arm/hand rig; fast headless CLI or standard MCP polish with low runtime and token cost).
+  Mode B (Experimental / Lab): see-through split -> 3x SR -> full articulated arms, elbow joint node,
+  independent shrug, SIGNAL-LOST Found gate, 3-view 10-finger hand tracking, and automatic interference-risk
+  detection (stability is not guaranteed; substantially higher wall-clock time and token usage than Mode A).
   Mode C: Pre-processing only (see-through split -> GPU 3x SR -> 3x QA/repair -> auto-launch Auto_Vtb GUI
-  and load 3x HD PSD for user manual rigging). Use whenever the user asks to split, upscale, rig,
-  fix, calibrate, or package a Live2D VTuber model from an illustration or PSD.
+  and load 3x HD PSD for user manual rigging).
+  Mode D (Nano Banana High-Res Generative Split): Directly uses Nano Banana (image-generator) to generate
+  clean high-resolution separated layers with hand-painted hidden areas and razor-sharp outlines -> CPU-only
+  pure-white matte defringe, strict 1-CC & ECC alignment (ZERO local see-through or RealESRGAN/CUDA install
+  required!) -> direct 3x HD PSD assembly -> immediate Auto_Vtb import and full downstream rigging, outline
+  polish & IME-safe export (also supports iterative post-rig hot-swap refinement on existing .psd2live
+  projects).
+  On-Demand Setup Rule: Always confirm the user's chosen Mode (A/B/C/D) FIRST and install ONLY the local
+  modules required by that mode (Mode D skips see-through and RealESRGAN completely).
+  Optional Add-ons (Any Mode A/B/D, opt-in only): Hotkey-toggled pose/prop modes (e.g. Gamepad Mode with
+  Alt+G). Use whenever the user asks to split, upscale, rig, refine, use Nano Banana for clean layer
+  splitting, fix outlines, add optional toggleable pose modes, calibrate, or package a Live2D VTuber model.
 ---
 
-# Live2D Auto Pipeline v2.0 (3-Mode Architecture)
+# Live2D Auto Pipeline v2.2 (4-Mode Architecture · On-Demand Local Setup)
 
-This skill orchestrates the complete workflow from a single front-facing anime illustration to a verified, `3840×3840` (`4096×4096` atlas) **Live2D Cubism 5** model ready for **VTube Studio**, structured into **three explicit execution modes**.
+This skill orchestrates the complete workflow from a single front-facing anime illustration (or an existing `.psd2live` project) into a verified `3840×3840` (`4096×4096` atlas) **Live2D Cubism 5** model ready for **VTube Studio**, structured into **four explicit execution modes** with **mode-gated on-demand dependency installation**.
 
-> **First-Step Routing Rule**: Before starting a new character pipeline, confirm (or route from user intent) which mode to run: **Mode A (Lightweight / Stable — recommended default)**, **Mode B (Experimental / Lab — stability not guaranteed, much higher runtime & token consumption than Mode A)**, or **Mode C (Pre-Process & GUI Handoff)**. Always inform the user of Mode B's experimental status and higher time/token cost before starting Mode B.
-> **Core Pre-Processing Principle**: Always run **3× GPU Super-Resolution immediately after `see-through` layer splitting** (Phase 2), BEFORE artwork repairs (Phase 3) and BEFORE Auto_Vtb rigging (Phase 4).
+> **First-Step Mode Routing & On-Demand Local Setup Rule (Mandatory)**:
+> 1. **Pick Mode BEFORE Installing Local Modules**: Whenever a user starts a character or imports this skill for the first time, confirm (or route from intent) which mode to run **FIRST**: **Mode A (Lightweight Classic)**, **Mode B (Experimental Articulated Hands)**, **Mode C (Pre-Process & GUI Handoff)**, or **Mode D (Nano Banana High-Res Generative Split)**.
+> 2. **Install ONLY What the Chosen Mode Needs**: Run `live2d-pipeline.pipeline_discover_environment(mode=<A|B|C|D>)` and install **strictly** the missing local modules for that mode:
+>    - **Mode D**: Requires **NO local `see-through`** and **NO local `RealESRGAN` / CUDA PyTorch**! Only lightweight CPU Python (`pillow`, `numpy`, `scipy`, `opencv-python`, `psd-tools`) + `Auto_Vtb` + Nano Banana (`image-generator`).
+>    - **Modes A / B / C**: Require local `see-through` (CUDA venv) + `RealESRGAN_x4plus_anime_6B.pth` + `Auto_Vtb` (+ `Java 21+` only for Mode A headless CLI).
+> 3. **Optional Add-ons Stay Opt-In**: Hotkey-toggled streaming pose/prop add-ons (such as **Gamepad Mode** `Alt+G`) are strictly **optional add-ons** available for **any** mode (A / B / D) only when explicitly requested by the user.
+> 4. Always inform the user of Mode B's experimental status/higher cost before starting Mode B.
+> **Pre-Processing Principle (Modes A/B/C)**: For `see-through`-based modes, run **3× GPU Super-Resolution immediately after `see-through` splitting** (Phase 2), BEFORE artwork repairs (Phase 3) and BEFORE Auto_Vtb rigging (Phase 4). (Mode D skips `see-through` and local SR completely!)
 > **Unified Install-Root Storage & Zero-`C:` Rule (Mandatory)**:
 > - All runtime state, PSD2Live workspaces, caches, and auth tokens MUST live inside the user's Live2D install/project root (`<WORKSPACE_ROOT>`, auto-discovered via `workspace_discovery.py` or `LIVE2D_WORKSPACE`), NEVER under `C:\Users\<User>\AppData\Local`:
 >   - **`<WORKSPACE_ROOT>\PSD2Live\agent-workspaces\`**: Auto_Vtb / PSD2Live persistent agent history store (pinned via `-Dpsd2live.agent.store=$APPDIR\..\..\PSD2Live\agent-workspaces` in `Auto_Vtb.cfg`, automatically ensured by `step4_auto_vtb_bridge.py`).
@@ -29,29 +45,45 @@ This skill orchestrates the complete workflow from a single front-facing anime i
 
 ---
 
-## Execution Modes (Mode A / Mode B / Mode C)
+## Execution Modes (Mode A / Mode B / Mode C / Mode D)
 
 | Mode | Tier & Stability | Scope | Arm / Shoulder / 10-Finger Rig? | Auto_Vtb GUI Handling | Best For |
 | :--- | :--- | :--- | :---: | :--- | :--- |
 | **Mode A — Lightweight Classic** | **Lightweight / Stable (Recommended)** — fast, low runtime & low token cost | Phases 1 → 2 → 3 → 4A → 5 → 6 → 7 | **No** (face, eyes, mouth, head/body XYZ, hair/bust/skirt physics only) | Zero-GUI headless CLI (`auto_vtb_headless_export`), OR optional GUI + `psd2live` MCP for standard face/bust/skirt polish | Daily reliable production models with fast turnaround and minimal token usage |
 | **Mode B — Experimental Articulated Hands (Lab)** | **Experimental / Lab** — stability **not guaranteed**; significantly **higher runtime & token consumption** than Mode A | Phases 1 → 2 → 3 → **3B (Risk Scan)** → **4A/4B (Arm+Hand Rig)** → 5 → 6 → 7 → **VTS Hand Injection** | **Yes** (`ParamHandL/RFound`, `ParamShoulderL/RUp`, `ParamArmL/RShoulder`, `ParamArmL/RElbow` + elbow node, `PalmFlip`-aware wrist, 3-view 10 fingers) | Auto_Vtb GUI + `psd2live` MCP (with `Ctrl+S` / `Ctrl+Shift+G` fallback for large 70+ layer models) | Exploratory webcam / MediaPipe hand-tracking experiments when user explicitly accepts higher cost & manual visual QA |
 | **Mode C — Pre-Process & GUI Handoff** | **Pre-Process Only** | Phases 1 → 2 → 3 → **GUI Handoff** *(Phases 5/6/7 available on demand after manual export)* | User's choice inside Auto_Vtb GUI | Automatically launches Auto_Vtb and loads the repaired 3× HD PSD (`auto_vtb_open_psd`); if desktop focus is restricted, prompts the user to press **`Ctrl+O`** | Users who want crisp 3× repaired PSDs delivered straight into Auto_Vtb GUI for custom manual rigging |
+| **Mode D — Nano Banana High-Res Split** | **Studio Quality · Zero Local Split/SR Install** — uses Nano Banana (`image-generator`) directly; **NO local `see-through` or `RealESRGAN`/CUDA required!** | **D1 (Master Canvas & Layer Plan)** → **D2 (Parallel Nano Banana + CPU Matte/ECC)** → **D3 (Direct 3× HD PSD Assembly & 1:1 Outline QA)** → **D4 (Direct Auto_Vtb Import + A/B/C Rig)** → **D5 (HW Export & Phases 5–7)** | User's choice after Auto_Vtb import (Classic A, Articulated B, or Manual C) | Direct `auto_vtb_open_psd` of clean Nano Banana 3× HD PSD + `psd2live` MCP + IME-safe hardware `Ctrl+G` export (`auto_vtb_export_hw_gui`) | Complex layered outfits (capes, cloaks, belts, props, hair) or machines without CUDA/local `see-through` needing studio-grade hidden areas & crisp outlines from frame 1 |
+
+---
+
+## Mode-Gated On-Demand Local Module Matrix
+
+Install **only** the local modules required by the user's chosen mode (verified automatically by `live2d-pipeline.pipeline_discover_environment(mode=<A|B|C|D>)`):
+
+| Local Module | Mode A | Mode B | Mode C | Mode D | Notes |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| **Lightweight Python** (`pillow`, `numpy`, `scipy`, `opencv-python`, `psd-tools`) | Required | Required | Required | **Required** | Pure CPU (~150 MB, `pip install` in seconds) |
+| **`Auto_Vtb` (2.4 beta)** | Required | Required | Required | **Required** | Core Live2D rigging & Cubism 5 exporter |
+| **`see-through` + CUDA PyTorch** | Required | Required | Required | **NOT needed** | Skipped completely in Mode D! |
+| **`RealESRGAN_x4plus_anime_6B.pth`** | Required | Required | Required | **NOT needed** | Skipped by default in Mode D (`use_sr=false`; opt-in only) |
+| **Java 21+** | Headless A1 only | Optional | Not needed | Optional | Only for zero-GUI headless CLI export |
+| **Nano Banana (`image-generator`)** | Optional add-on | Recommended (hands) | Not needed | **Required** | Built-in agent image generator (zero local weights) |
 
 ---
 
 ## Environment, MCP Servers & Prerequisites
 
-- **Python Runtime (CUDA GPU)**: `E:\live2d\see-through\.venv\Scripts\python.exe` (`torch` CUDA, `PIL`, `cv2`, `numpy`, `scipy`, `psd_tools`).
-- **Environment Auto-Discovery (Portable Across Users)**: Call `live2d-pipeline.pipeline_discover_environment` (or `scripts/workspace_discovery.py`) to auto-locate the current user's `Auto_Vtb` install folder, `see-through` repo + CUDA Python venv, Live2D `Project` root, and Steam VTube Studio `Live2DModels` folder (env overrides: `AUTO_VTB_DIR`, `SEETHROUGH_DIR`, `LIVE2D_PYTHON`, `LIVE2D_PROJECT_ROOT`, `VTS_MODELS_DIR`).
-- **Java 21+**: Required for Mode A headless CLI export (`io.github.psd2live.MainKt`).
-- **RealESRGAN Weights**: [RealESRGAN_x4plus_anime_6B.pth](./resources/RealESRGAN_x4plus_anime_6B.pth).
+- **Environment Auto-Discovery (Mode-Aware & Portable)**: Call `live2d-pipeline.pipeline_discover_environment(mode=<A|B|C|D>)` (or `scripts/workspace_discovery.py --mode D`) FIRST to inspect local readiness strictly for the chosen mode and avoid installing unneeded modules. Env overrides: `AUTO_VTB_DIR`, `LIVE2D_PYTHON`, `LIVE2D_PROJECT_ROOT`, `VTS_MODELS_DIR`, plus `SEETHROUGH_DIR` / `REALESRGAN_WEIGHTS` only when using Modes A/B/C.
+- **Python Runtime**: Standard Python 3.10+ (`pillow`, `numpy`, `scipy`, `opencv-python`, `psd-tools`) is sufficient for **Mode D**; CUDA venv inside `see-through` is required only for **Modes A/B/C**.
+- **RealESRGAN Weights (Modes A/B/C only)**: [RealESRGAN_x4plus_anime_6B.pth](./resources/RealESRGAN_x4plus_anime_6B.pth) (not downloaded or required in Mode D).
 - **Registered MCP Servers (`~/.gemini/config/mcp_config.json`)**:
-  1. **`live2d-pipeline`** ([live2d_pipeline_mcp.py](./scripts/live2d_pipeline_mcp.py), **20 tools**):
+  1. **`live2d-pipeline`** ([live2d_pipeline_mcp.py](./scripts/live2d_pipeline_mcp.py), **25 tools**):
      - Discovery & E:-drive temp guard: `pipeline_discover_environment`, `pipeline_cleanup_auto_vtb_temp`
-     - Shared pre-process: `pipeline_split_seethrough`, `pipeline_superres_3x`
+     - Shared pre-process (A/B/C): `pipeline_split_seethrough`, `pipeline_superres_3x`
      - Mode A: `auto_vtb_headless_export`, `pipeline_rig_polish_standard`
      - Mode B: `pipeline_detect_rig_risks`, `pipeline_prep_arm_hand_assets`, `pipeline_rig_articulated_arms`, `pipeline_vts_live_calibrate`, `pipeline_inject_vts_hand_tracking`
      - Mode C / GUI bridge: `auto_vtb_launch`, `project_open`, `project_export`, `auto_vtb_open_psd`, `auto_vtb_save_project_gui`, `auto_vtb_export_gui`
+     - Mode D (Nano Banana High-Res Split & Studio Polish): `pipeline_matte_align_4k`, `pipeline_assemble_hd_psd`, `pipeline_mode_d_sync_prune`, `pipeline_inject_toggle_mode`, `auto_vtb_export_hw_gui`
      - Packaging: `pipeline_rename_validate`, `pipeline_generate_vts_icon`, `pipeline_archive_project`
   2. **`psd2live`** (`http://127.0.0.1:23871/mcp`): Auto_Vtb's built-in 43 live rigging tools.
 
@@ -61,6 +93,17 @@ This skill orchestrates the complete workflow from a single front-facing anime i
 
 ```text
 [Source Front-Facing Illustration]
+   │
+   ├──► Mode D (Nano Banana High-Res Split -> Direct Auto_Vtb Import · ZERO Local see-through / SR Install):
+   │       1. Phase D1: 3840×3840 Master Canvas & Auto_Vtb Layer Blueprint
+   │       2. Phase D2: Parallel Nano Banana (`image-generator`) clean isolated layers on #FFFFFF
+   │          -> pipeline_matte_align_4k (CPU-only white-matte defringe + strict 1-CC + ROI/layer ECC; optional use_sr)
+   │       3. Phase D3: Direct 3× HD PSD Assembly (pipeline_assemble_hd_psd -> <CHAR_DIR>\project\<Name>_3x_HD.psd)
+   │          + 1:1 Full-Model Outline Pre-Flight Audit on VTS lime-green (#DCFA9E)
+   │       4. Phase D4: Direct Auto_Vtb Import (auto_vtb_open_psd) -> Chosen Rigging Tier (Classic A / Articulated B / Manual C)
+   │          + Optional post-rig live hot-swap (pipeline_mode_d_sync_prune)
+   │       5. Phase D5: IME-Safe Hardware Export (auto_vtb_export_hw_gui) -> Phases 5–7
+   │       [Optional Add-on for ANY Mode A/B/D: Hotkey-Toggled Pose/Prop Modes e.g. Gamepad Mode Alt+G]
    │
    ▼  Phase 1: see-through Layer Splitting (1280×1280 PSD)           [Shared: A / B / C]
    ▼  Phase 2: GPU RealESRGAN 3× Super-Resolution (3840×3840 HD PSD) [Shared: A / B / C]
@@ -178,6 +221,45 @@ Follow [layer_qa_checklist.md](./references/layer_qa_checklist.md) on `<WORK_DIR
    - If desktop window focus is restricted (non-interactive session or SendKeys timeout), ensure Auto_Vtb is launched via `auto_vtb_launch` and clearly instruct the user to press **`Ctrl+O`** (or **`Ctrl+Shift+O`**) in Auto_Vtb to open `<3X_PSD>`.
 3. Stop and hand over full control of the Auto_Vtb GUI to the user for manual mesh, deformer, physics, and export editing.
 4. *(On-demand follow-up)*: Once the user finishes exporting from Auto_Vtb, offer to run Phases 5, 6, and 7 (`pipeline_rename_validate`, `pipeline_generate_vts_icon`, `pipeline_archive_project`) on their exported directory.
+
+### Mode D — Nano Banana High-Res Generative Layer Split → Direct Auto_Vtb Import (Zero Local Split/SR Required)
+> Follow [mode_d_refinement_playbook.md](./references/mode_d_refinement_playbook.md) and use `scripts/step4c_mode_d_studio_refinement.py` (or its MCP tools). **Mode D requires ZERO local `see-through` and ZERO local `RealESRGAN`/CUDA PyTorch installation** — check readiness via `pipeline_discover_environment(mode="D")` first!
+
+1. **Phase D1 — `3840×3840` Master Canvas & Layer Blueprint**:
+   - Place/scale the source illustration onto a `3840×3840` master reference canvas (`orig_3x_hd.png`, clean Lanczos — no local GPU SR required) as the unified coordinate anchor.
+   - Plan the standard Auto_Vtb painter-order layer set (`hat-back`, `back hair`, `cloak-back`, `legwear-r/l`, `footwear-r/l`, `waist`, `bottomwear`, `satchel`/props, `collar-back`, `neck`, `arm-r/l`, `topwear`, `ears-r/l`, `face`, `nose`, `mouth`, `eyewhite-r/l`, `irides-r/l`, `eyelash-r/l`, `front hair`, `eyebrow-r/l`, `headwear`).
+2. **Phase D2 — Parallel Nano Banana High-Res Layer Splitting + CPU Matte & ECC Alignment**:
+   - Launch parallel `image-generator` (Nano Banana) subagents to generate each isolated high-resolution layer on pure flat `#FFFFFF` white background with complete hand-painted hidden areas (behind arms/vest/skirt/props) and razor-sharp continuous dark anime outlines (`#4A261F`).
+   - Run **`live2d-pipeline.pipeline_matte_align_4k`** (`step4c_mode_d_studio_refinement.py matte-align --reference <orig_3x_hd.png> --roi x0,y0,x1,y1`, **`use_sr=false` by default — zero `torch`/RealESRGAN needed!**): border-connected pure-white flood-fill matte + nearest-interior color-decontamination defringe → strict `1-CC` (`200→128→16`) → opaque-interior Affine ECC alignment onto `3840×3840`. *(Only pass `use_sr=true` if the user already has local GPU RealESRGAN and explicitly wants extra 4× neural upscaling.)*
+3. **Phase D3 — Direct 3× HD PSD Assembly & 1:1 Outline Pre-Flight Audit**:
+   - Call **`live2d-pipeline.pipeline_assemble_hd_psd`** (`step4c_mode_d_studio_refinement.py assemble-hd-psd`) to assemble all aligned Nano Banana layers directly into **`<CHAR_DIR>\project\<ModelName>_3x_HD.psd`** using `PixelLayer.frompil(..., name=...)` with automatic round-trip layer-name assertion and a side-by-side lime-green (`#DCFA9E`) QA composite vs `orig_3x_hd.png`. *(Optional `--base-psd` is supported only if a user already has an existing base PSD and wants hybrid reuse.)*
+   - Visually verify 1:1 outlines across every zone via `read_file` before opening Auto_Vtb (zero chipped hat rims, zero detached hair specks, zero collar bars/spikes, continuous monotonic `PchipInterpolator` thigh outlines with `fade_end_px=0`, clean tapered armpit/upper-arm `4.6 px` outlines, crisp front cuffs, clean side props).
+4. **Phase D4 — Direct Auto_Vtb Import & Downstream Rigging**:
+   - Import `<ModelName>_3x_HD.psd` straight into Auto_Vtb (`auto_vtb_open_psd` / `project_open`) so every deformer (`DeformSkirtPhysics`, `DeformLegRotContainer`, `DeformHeadContainer`, `DeformPair_BackHair`) binds directly to clean Nano Banana layers from frame 1 (zero legacy duplicate bloat!).
+   - Execute the user's chosen downstream rigging tier: Classic Mode A polish (`pipeline_rig_polish_standard`), Mode B articulated arms & 3-view 10-finger tracking, or Mode C manual handoff.
+   - *(Iterative Post-Rig Hot-Swap)*: When refining an existing `.psd2live` project later, run **`live2d-pipeline.pipeline_mode_d_sync_prune`** (enforcing dual-zone `semantic_tag` `neckwear`/`handwear`, pixel-verified sentinel-guarded dead-layer pruning with auto-rollback, post-prune explicit opacity/visibility locking, and per-layer rendered bbox audit).
+5. **Phase D5 — Multi-Pose Visual QA, IME-Safe Hardware Export & Packaging (Phases 5–7)**:
+   - Visually inspect live renders on `#DCFA9E` lime-green across neutral, head tilts (`±18°`), raised/bent arms, wrist rotations, and skirt sway.
+   - Export via **`live2d-pipeline.auto_vtb_export_hw_gui`** (Win32 hardware `keybd_event(Ctrl+G)`, immune to Windows Chinese IME swallowing UIA `SendKeys`), run **Phases 5–7** (`pipeline_rename_validate` with `Live2DCubismCore.dll` full-parameter canary sweep, `pipeline_generate_vts_icon`, `pipeline_archive_project`), and remind the user to press `Ctrl+S` in Auto_Vtb and fully exit VTube Studio before overwriting `Live2DModels`.
+
+---
+
+## Optional Add-on (Opt-In Only, Any Mode A / B / D): Hotkey-Toggled Pose & Prop Modes
+
+> **Strictly Optional**: Only execute this add-on when the user explicitly requests a toggleable pose or prop mode (e.g., holding a **game controller / Gamepad Mode**, microphone, mug, or plushie for streaming). Works on top of any rigged Auto_Vtb model (Mode A, B, or D).
+
+1. **Generate Prop + Ergonomic 5-Finger Hands via Nano Banana (`image-generator`)**:
+   - Verify exact prop facing (e.g., a held gamepad faces the character, so the camera sees the rear/top triggers & USB-C port).
+   - **Mandatory 5-Finger Biomechanical Grip Audit Gate (NEVER skip!)**: Before matting or importing into Auto_Vtb, inspect a **`3×` zoomed crop of BOTH hands via `read_file`** and explicitly count **`1–2–3–4–5`** on **both** left and right hands:
+     - **Strict count = exactly 5 fingers per hand** (reject immediately if 4 fingers, 6 fingers, merged tips, or extra lower finger stubs appear).
+     - **Ergonomic rear-view grip posture** (for Gamepad Mode): `1 = thumb` curving over top shoulder onto thumbstick; `2 = index` resting squarely on bumper/trigger; `3 = middle` wrapping under lower grip; `4 = ring` stacked snugly below middle; `5 = petite pinky` stacked snugly right below ring **hugging the bottom curve of the grip** (NEVER splayed awkwardly downward floating in mid-air!).
+     - Crisp unbroken dark anime outlines (`#4A261F`) around every finger and both upper & lower ruffle cuff rims on flat `#FFFFFF`.
+2. **Matte, Clean Enclosed White Pockets, Align & 3-Way Depth Split**:
+   - Run `pipeline_matte_align_4k` (CPU-only by default), **explicitly punching & color-decontaminating enclosed pure-white background pockets trapped between thumbs and thumbsticks/prop handles** (border-only flood fill leaves opaque white triangles inside closed thumb loops!).
+   - When hot-swapping an improved prop/hand sprite against an existing aligned rig, anchor ECC strictly on the **prop + lower forearm region** (immune to upper-sleeve dome shape changes) and preserve already-verified shoulder-cape `upper_r/l` sleeves.
+   - Depth-split via `step4c_mode_d_studio_refinement.py split-pose-overlay` into `upper-r/l` (behind `topwear` shoulder capes) + `forearms-prop` (100% solid in front of vest, strictly outside cape arches so vest tips never bleed onto hands), and visually inspect the pre-import composite closeup on `#DCFA9E` lime-green before importing.
+3. **Bind Parameter, Mutual-Exclusion Opacity & VTS Hotkey**:
+   - Create a dedicated parameter (e.g., `ParamGamepadMode` `0..1`) + gentle breathing/sway warp (`DeformGamepadSway` under `DeformBodyZBreath`), lock mutual-exclusion opacity against normal arms/hands, inspect a **live Auto_Vtb `3×` closeup render** confirming 5 ergonomic fingers on both hands + transparent thumb gaps, and register the `.exp3.json` + global VTS hotkey (e.g., `Alt+G`, with optional `ParamHandR/LFound=0` suppression) via **`live2d-pipeline.pipeline_inject_toggle_mode`**.
 
 ---
 

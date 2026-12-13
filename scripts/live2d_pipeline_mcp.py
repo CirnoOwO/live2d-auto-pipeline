@@ -252,10 +252,21 @@ TOOLS = [
     {
         "name": "pipeline_discover_environment",
         "description": (
-            "Auto-discover the current user's Auto_Vtb install directory, see-through repo, CUDA Python venv, "
-            "Live2D project root folder, and VTube Studio Live2DModels directory (zero hardcoded paths)."
+            "Auto-discover local Auto_Vtb, Python runtime, project root, VTube Studio Live2DModels, and "
+            "mode-gated dependency readiness (A/B/C/D) so the agent only installs local modules needed by "
+            "the user's chosen mode (e.g., Mode D requires NEITHER local see-through NOR local RealESRGAN!)."
         ),
-        "inputSchema": {"type": "object", "properties": {}},
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "mode": {
+                    "type": "string",
+                    "enum": ["", "A", "B", "C", "D"],
+                    "default": "",
+                    "description": "Optional chosen mode (A/B/C/D) to evaluate strict on-demand dependency readiness.",
+                },
+            },
+        },
     },
     {
         "name": "pipeline_cleanup_auto_vtb_temp",
@@ -392,6 +403,105 @@ TOOLS = [
             "required": ["project_dir", "model_name", "hd_psd", "model_dir"],
         },
     },
+    {
+        "name": "pipeline_matte_align_4k",
+        "description": (
+            "Mode D: Border-connected pure-white (#FFFFFF) matte removal + color-decontamination defringe + "
+            "strict 1-CC (200->128->16) + opaque-interior Affine ECC alignment onto either an isolated "
+            "reference RGBA layer OR a crop ROI on the 3840x3840 master illustration. Runs CPU-only by "
+            "default (ZERO local RealESRGAN/PyTorch required!); set use_sr=true only if opting into 4x GPU SR."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "input_path": {"type": "string", "description": "White-background Nano Banana generated PNG/JPG path."},
+                "output_path": {"type": "string", "description": "Output tight-cropped 1-CC RGBA PNG path."},
+                "reference_path": {"type": "string", "default": "", "description": "Reference RGBA PNG (isolated layer OR full 3840x3840 master illustration with roi)."},
+                "roi": {"type": "string", "default": "", "description": "Optional x0,y0,x1,y1 ROI on reference_path (sets ref_left/ref_top automatically)."},
+                "ref_left": {"type": "integer", "default": 0, "description": "Canvas left X of reference image (ignored when roi is set)."},
+                "ref_top": {"type": "integer", "default": 0, "description": "Canvas top Y of reference image (ignored when roi is set)."},
+                "white_thr": {"type": "integer", "default": 242},
+                "chroma_thr": {"type": "integer", "default": 16},
+                "use_sr": {"type": "boolean", "default": False, "description": "Optional: run local 4x GPU RealESRGAN before matting (default false; not needed for Mode D)."},
+                "meta_json": {"type": "string", "default": "", "description": "Optional bbox metadata JSON to update."},
+                "meta_key": {"type": "string", "default": ""},
+            },
+            "required": ["input_path", "output_path"],
+        },
+    },
+    {
+        "name": "pipeline_assemble_hd_psd",
+        "description": (
+            "Mode D: Assemble Nano Banana aligned 4K RGBA layers directly into an Auto_Vtb-ready 3840x3840 HD PSD "
+            "(standalone pure Nano Banana split OR hybrid merging untouched micro facial layers from an optional "
+            "base 3x PSD), with mandatory round-trip layer-name assertion and optional lime-green (#DCFA9E) QA composite."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "manifest_path": {"type": "string", "description": "JSON manifest listing Nano Banana layers in bottom-to-top painter order."},
+                "output_psd": {"type": "string", "description": "Output 3840x3840 HD PSD path (recommended: <CHAR_DIR>\\project\\<Name>_3x_HD.psd)."},
+                "base_psd": {"type": "string", "default": "", "description": "Optional base 3x PSD to preserve untouched micro facial layers in hybrid mode."},
+                "orig_ref": {"type": "string", "default": "", "description": "Optional 3840x3840 original illustration for side-by-side QA composite."},
+                "preview_png": {"type": "string", "default": "", "description": "Optional lime-green (#DCFA9E) QA preview PNG output path."},
+                "enforce_1cc": {"type": "boolean", "default": False, "description": "Enforce strict 1-CC on every assembled layer."},
+            },
+            "required": ["manifest_path", "output_psd"],
+        },
+    },
+    {
+        "name": "pipeline_mode_d_sync_prune",
+        "description": (
+            "Mode D: Execute a manifest-driven live Auto_Vtb layer replacement & dead-layer pruning pass with "
+            "dual-zone semantic_tag routing, pixel-verified sentinel-guarded pruning (auto-rollback if any "
+            "warp or rendered sentinel bbox shifts), post-prune explicit opacity/visibility locking, and "
+            "per-layer rendered bbox audit."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "manifest_path": {"type": "string", "description": "Absolute path to Mode D sync manifest JSON."},
+            },
+            "required": ["manifest_path"],
+        },
+    },
+    {
+        "name": "pipeline_inject_toggle_mode",
+        "description": (
+            "Optional Add-on (Any Mode A/B/D): Create a hotkey-toggled pose/prop Live2D expression "
+            "(.exp3.json, e.g. Gamepad Mode with optional hand-tracking suppression), register it in "
+            "<Model>.model3.json, verify .cdi3.json parameters, and bind a global hotkey (e.g. LeftAlt+G) "
+            "in desktop and Android .vtube.json files. Only run when explicitly requested by the user."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "model_dir": {"type": "string", "description": "Cubism model directory containing .model3.json and .vtube.json."},
+                "name": {"type": "string", "description": "Clean ASCII model name (e.g. HoshimiAkino)."},
+                "param_id": {"type": "string", "default": "ParamGamepadMode"},
+                "slug": {"type": "string", "default": "gamepad"},
+                "display_name": {"type": "string", "default": "Gamepad Mode"},
+                "trigger_mod": {"type": "string", "default": "LeftAlt"},
+                "trigger_key": {"type": "string", "default": "G"},
+                "fade_sec": {"type": "number", "default": 0.18},
+                "suppress_hand_tracking": {"type": "boolean", "default": True},
+            },
+            "required": ["model_dir", "name"],
+        },
+    },
+    {
+        "name": "auto_vtb_export_hw_gui",
+        "description": (
+            "Mode D / IME-Safe Export: Focus Auto_Vtb and trigger export via Win32 hardware keybd_event(Ctrl+G) "
+            "(immune to Windows Chinese IME swallowing UIA SendKeys), then wait until psd2live MCP reports idle."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "wait_timeout": {"type": "integer", "default": 90},
+            },
+        },
+    },
 ]
 
 
@@ -484,7 +594,7 @@ def dispatch_tool(name: str, arguments: dict) -> dict:
         )
 
     if name == "pipeline_discover_environment":
-        return wdisc.discover_environment()
+        return wdisc.discover_environment(mode=args.get("mode", ""))
 
     if name == "pipeline_cleanup_auto_vtb_temp":
         return bridge.cleanup_auto_vtb_temp(
@@ -629,6 +739,74 @@ def dispatch_tool(name: str, arguments: dict) -> dict:
             psd2live_file=args.get("psd2live_file", ""),
         )
 
+    if name == "pipeline_matte_align_4k":
+        cli = [
+            "matte-align",
+            "--input", args["input_path"],
+            "--output", args["output_path"],
+            "--ref-left", str(args.get("ref_left", 0)),
+            "--ref-top", str(args.get("ref_top", 0)),
+            "--white-thr", str(args.get("white_thr", 242)),
+            "--chroma-thr", str(args.get("chroma_thr", 16)),
+        ]
+        if args.get("reference_path"):
+            cli += ["--reference", args["reference_path"]]
+        if args.get("roi"):
+            cli += ["--roi", args["roi"]]
+        if args.get("use_sr"):
+            cli.append("--use-sr")
+        if args.get("meta_json"):
+            cli += ["--meta-json", args["meta_json"]]
+        if args.get("meta_key"):
+            cli += ["--meta-key", args["meta_key"]]
+        return _run_script("step4c_mode_d_studio_refinement.py", cli, timeout=300)
+
+    if name == "pipeline_assemble_hd_psd":
+        cli = [
+            "assemble-hd-psd",
+            "--manifest", args["manifest_path"],
+            "--output-psd", args["output_psd"],
+        ]
+        if args.get("base_psd"):
+            cli += ["--base-psd", args["base_psd"]]
+        if args.get("orig_ref"):
+            cli += ["--orig-ref", args["orig_ref"]]
+        if args.get("preview_png"):
+            cli += ["--preview-png", args["preview_png"]]
+        if args.get("enforce_1cc"):
+            cli.append("--enforce-1cc")
+        return _run_script("step4c_mode_d_studio_refinement.py", cli, timeout=300)
+
+    if name == "pipeline_mode_d_sync_prune":
+        return _run_script(
+            "step4c_mode_d_studio_refinement.py",
+            ["sync-import-prune", "--manifest", args["manifest_path"]],
+            timeout=600,
+        )
+
+    if name == "pipeline_inject_toggle_mode":
+        cli = [
+            "inject-toggle-mode",
+            "--model-dir", args["model_dir"],
+            "--name", args["name"],
+            "--param-id", args.get("param_id", "ParamGamepadMode"),
+            "--slug", args.get("slug", "gamepad"),
+            "--display-name", args.get("display_name", "Gamepad Mode"),
+            "--trigger-mod", args.get("trigger_mod", "LeftAlt"),
+            "--trigger-key", args.get("trigger_key", "G"),
+            "--fade-sec", str(args.get("fade_sec", 0.18)),
+        ]
+        if args.get("suppress_hand_tracking", True):
+            cli.append("--suppress-hand-tracking")
+        return _run_script("step4c_mode_d_studio_refinement.py", cli, timeout=60)
+
+    if name == "auto_vtb_export_hw_gui":
+        return _run_script(
+            "step4c_mode_d_studio_refinement.py",
+            ["export-hw-ctrl-g", "--wait-timeout", str(args.get("wait_timeout", 90))],
+            timeout=int(args.get("wait_timeout", 90)) + 30,
+        )
+
     raise ValueError(f"Unknown tool: {name}")
 
 
@@ -655,13 +833,18 @@ def handle_message(msg: dict):
                 "result": {
                     "protocolVersion": proto,
                     "capabilities": {"tools": {"listChanged": False}},
-                    "serverInfo": {"name": "live2d-pipeline", "version": "2.0.0"},
+                    "serverInfo": {"name": "live2d-pipeline", "version": "2.2.0"},
                     "instructions": (
-                        "End-to-end 3-mode Live2D Cubism 5 production pipeline MCP server. "
-                        "Mode A: Classic face/body/physics rig (headless CLI or studio MCP polish, no arm/hand rig). "
-                        "Mode B: Full articulated arms, elbow node, shrug, 2-bone IK, SIGNAL-LOST gate, 3-view 10-finger "
-                        "tracking with automatic interference-risk detection (pipeline_detect_rig_risks -> conditional fixes). "
-                        "Mode C: Pre-processing only (split -> 3x SR -> QA/repair) then launch/open Auto_Vtb GUI for manual rigging."
+                        "End-to-end 4-mode Live2D Cubism 5 production pipeline MCP server with mode-gated on-demand "
+                        "dependency checking (call pipeline_discover_environment(mode=...) AFTER the user picks A/B/C/D "
+                        "so unnecessary local modules are never installed). "
+                        "Mode A: see-through + 3x SR + classic face/body/physics rig. "
+                        "Mode B: see-through + 3x SR + experimental articulated arms & 3-view 10-finger hand tracking. "
+                        "Mode C: see-through + 3x SR pre-processing only, then hand off Auto_Vtb GUI for manual rigging. "
+                        "Mode D: Nano Banana high-res generative layer splitting (ZERO local see-through or RealESRGAN "
+                        "required by default!) -> matte/ECC align -> direct 3840x3840 HD PSD assembly -> immediate "
+                        "Auto_Vtb import & downstream rigging/export. Hotkey-toggled pose/prop modes (e.g. Gamepad Mode) "
+                        "are strictly optional add-ons applicable to any mode when requested."
                     ),
                 },
             })

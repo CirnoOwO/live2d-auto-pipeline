@@ -6,17 +6,19 @@
   <b>English</b> | <a href="./README.zh-CN.md">简体中文</a> | <a href="./README.ja.md">日本語</a>
 </p>
 
-<p align="center"><strong>Live2D Auto Pipeline v2.0</strong> · Turn a single front-facing illustration into a Live2D Cubism 5 model for VTube Studio, or take the layered PSD into Auto_Vtb for manual rigging.</p>
+<p align="center"><strong>Live2D Auto Pipeline v2.2</strong> · Turn a single front-facing illustration into a Live2D Cubism 5 model for VTube Studio using local <code>see-through</code> or zero-local-GPU Nano Banana generative high-resolution layer splitting, with mode-gated on-demand setup.</p>
 
 <p align="center"><a href="#setup">Setup</a> &nbsp; · &nbsp; <a href="#preview">Rig previews</a> &nbsp; · &nbsp; <a href="#tools">MCP tools</a> &nbsp; · &nbsp; <a href="./SKILL.md">Agent skill</a></p>
 
 ## Choose a workflow
 
-![All modes split the illustration into layers, upscale them 3× and repair the PSD. A and B export models. C opens the PSD in Auto_Vtb.](./assets/workflow-en.png)
+![Start from a single illustration via Local GPU (see-through + RealESRGAN) or Mode D (Nano Banana HD split with zero local split/SR) into a unified 3840 × 3840 HD PSD for Mode A, B, or C, plus optional hotkey pose add-ons.](./assets/workflow-en.png)
 
 - **A · Standard** is the recommended starting point for face and body tracking with hair and clothing physics. Use the headless CLI for a quick export or refine the rig in the GUI.
 - **B · Experimental** adds articulated arms and ten-finger tracking. Allow extra time and tokens for the rig and check the poses manually.
 - **C · Manual** opens the repaired 3840 × 3840 PSD in Auto_Vtb. After exporting your rig, you can still run validation, icon generation and archiving.
+- **D · Nano Banana High-Res Split** bypasses local `see-through` splitting and local GPU super-resolution completely — generating clean high-resolution separated layers directly with Nano Banana (`image-generator`) + lightweight CPU white-matte defringe & ECC alignment, assembling a `3840 × 3840` HD PSD straight into Auto_Vtb for full downstream rigging and 1:1 outline polish. Also supports post-rig hot-swap refinement & sentinel-guarded pruning on existing `.psd2live` projects.
+- **Optional Add-ons (Any Mode A / B / D, opt-in only)**: Hotkey-toggled streaming pose/prop modes (e.g., **Gamepad Mode** `Alt+G` with mandatory `3×` zoomed **5-finger ergonomic grip audit**, enclosed thumb-gap matting, and 3-way sleeve/vest depth split) can be added on top of any rigged model only when explicitly requested.
 
 <details>
 <summary>Layer preparation, rigging and export settings</summary>
@@ -33,7 +35,10 @@
     - **Rigid side props (`has_rigid_side_props`)** → auto-extracts padded exclusion bboxes so hip bags/wands never ghost behind lifted cloaks.
   - **Unified PalmFlip-Aware Wrist & `SIGNAL LOST` Gate**: Decouples forearm (`0.0000` MAD on wrist tilt), compensates VTS's hand-local Z-axis sign inversion in Back-of-Hand view (so **Back-of-Hand Thumbs-Up 👍 points straight UP** and Back outward/inward tilt matches real hands with zero broken-wrist zigzags), drives dynamic Red-to-Blue elbow swing via `HandPositionX`, and forces intact 5-finger open resting palms when tracking is lost (`ParamHandL/RFound = 0`).
 - **Packaging & Archival (Phases 5–7)**: Clean ASCII rename + JSON/4K atlas validation, `512×512` VTube Studio `icon.png` + `.vtube.json` auto-binding (`vts-webcam` primary + `mph-android` companion backup), zero-`C:`-bloat per-model `project/.auto_vtb_tmp` isolation, and mandatory editable project archival (`<CHAR_DIR>/project/`).
-- **Zero-Dependency Companion MCP Server (`live2d-pipeline` v2.0)**: Pure Python stdlib Stdio MCP server exposing **20 workflow tools** (including portable workspace discovery & UIA `project_open`/`project_export`).
+- **Mode D — Nano Banana High-Res Generative Layer Split → Direct Auto_Vtb Import (`step4c_mode_d_studio_refinement.py`)**:
+  - **Zero local `see-through` or `RealESRGAN`/CUDA required!** Generates clean isolated layers on `#FFFFFF` with Nano Banana (`image-generator`) → lightweight CPU white-matte defringe + strict 1-CC + ROI/layer ECC alignment (`pipeline_matte_align_4k`, `use_sr=false` by default) → direct `3840×3840` HD PSD assembly (`pipeline_assemble_hd_psd`) → immediate Auto_Vtb import for Mode A/B/C rigging, 1:1 full-model outline polish, sentinel-guarded live pruning (`pipeline_mode_d_sync_prune`), and IME-safe hardware `Ctrl+G` export (`auto_vtb_export_hw_gui`).
+- **Optional Add-on (Any Mode A / B / D)**: Hotkey-toggled pose/prop modes (`split-pose-overlay` + `pipeline_inject_toggle_mode`, e.g., Gamepad Mode with `Alt+G`) are strictly opt-in and never coupled to a single mode.
+- **Zero-Dependency Companion MCP Server (`live2d-pipeline` v2.2)**: Pure Python stdlib Stdio MCP server exposing **25 workflow tools** (including portable workspace discovery, UIA `project_open`/`project_export`, and Mode D Nano Banana split/assembly/refinement tools).
 
 </details>
 
@@ -42,6 +47,13 @@
 
 ```text
 [Source Front-Facing Anime Illustration]
+   │
+   ├──► Mode D (Nano Banana High-Res Split -> Direct Auto_Vtb Import · ZERO Local see-through / SR):
+   │       Phase D1–D2: pipeline_discover_environment(mode="D") -> Parallel Nano Banana layers -> pipeline_matte_align_4k (CPU)
+   │       Phase D3   : pipeline_assemble_hd_psd -> 3840×3840 HD PSD + 1:1 outline pre-flight QA
+   │       Phase D4   : auto_vtb_open_psd -> Classic (A) / Articulated (B) / Manual (C) rig (+ optional pipeline_mode_d_sync_prune)
+   │       Phase D5   : auto_vtb_export_hw_gui -> Phases 5–7
+   │       [Optional Add-on for ANY Mode A/B/D: Hotkey-Toggled Pose/Prop Mode -> pipeline_inject_toggle_mode]
    │
    ▼  Phase 1: see-through Layer Splitting (1280×1280 PSD)              [A / B / C]
    ▼  Phase 2: GPU RealESRGAN 3× Super-Resolution (3840×3840 HD PSD)    [A / B / C]
@@ -66,18 +78,36 @@
 
 <a id="preview"></a>
 
-## Mode B in motion
+## Rig & refinement previews
+
+### Mode D · Nano Banana 4K split & 1:1 outline polish
+
+![Four live Auto_Vtb renders of Hoshimi Akino after Mode D Nano Banana 4K layer splitting and 1:1 outline repair: full 3840 HD rig, hat brim/hair/collar details, raised armpit/elbow/cuff continuity, and continuous thigh/skirt outlines](./assets/mode-d-showcase.jpg)
+
+Built with **Mode D** (Nano Banana high-resolution layer splitting + 1:1 outline cleanup) — continuous dark anime outlines across the hat rim, back hair, collar arch, raised sleeves, ruffled cuffs, thighs, and skirt hem.
+
+### Optional Add-on · Hotkey-toggled 5-finger Gamepad Mode (`Alt+G`)
+
+![Side-by-side comparison of Normal Mode, Alt+G Gamepad Mode, and a 3× zoomed 5-finger ergonomic grip audit showing strictly five anatomically natural fingers per hand and transparent thumb-to-thumbstick gaps](./assets/gamepad-addon.jpg)
+
+Strictly opt-in on top of any Mode A / B / D rig: press **`Alt+G`** in VTube Studio to switch smoothly into a chest-height rear-view controller pose with gentle breathing sway, automatic hand-tracking suppression, and a verified **3× 5-finger ergonomic grip** on both hands.
+
+### Mode B · Articulated arms & ten-finger tracking
 
 ![Eight rig tests with Hoshimi Akino, from a cheek pose to outstretched arms and tracking loss](./assets/arm-poses.jpg)
 
 Follow Akino’s right hand from her cheek to full extension across the top row. In the bottom-right frame, tracking drops out and both hands return to a relaxed, open pose.
 
 <details>
-<summary>See wrist rotation and thumbs-up tests</summary>
+<summary>See wrist rotation, thumbs-up tests & Auto_Vtb live studio view</summary>
 
 ![Back-of-hand views showing inward and outward tilt, a bent elbow and upright thumbs](./assets/wrist-poses.jpg)
 
 The top row tests wrist tilt and elbow flexion. The bottom row checks that the thumbs stay upright when the backs of the hands face the camera.
+
+![Auto_Vtb desktop studio running live with 123 deformers, 113 layers, 63 parameters, and real-time MCP render logs](./assets/auto-vtb-studio.jpg)
+
+Live **Auto_Vtb** workspace with `123` deformers, `113` layers, `63` parameters, MCP render inspection, and one-click Cubism 5 (`moc3` / `cmo3` / `json`) export.
 
 </details>
 
@@ -85,11 +115,16 @@ The top row tests wrist tilt and elbow flexion. The bottom row checks that the t
 
 ## 📦 Prerequisites & Setup
 
-### 1. Upstream Dependencies
-1. **[see-through](https://github.com/shitagaki-lab/see-through)**: CUDA GPU Python venv (`torch`, `pillow`, `opencv-python`, `numpy`, `scipy`, `psd-tools`) with `seethroughv0.0.2_layerdiff3d` and `seethroughv0.0.1_marigold`.
-2. **[Auto_Vtb_beta (2.4 beta)](https://github.com/lTwTlol/Auto_Vtb_beta)** (based on **[psd2live](https://github.com/tsunehimatoi/psd2live)**).
-3. **Java 21+**: Required for Mode A zero-GUI headless CLI export.
-4. **RealESRGAN Anime 6B Weights**: Auto-downloaded on first run into `resources/RealESRGAN_x4plus_anime_6B.pth`.
+### 1. On-Demand Mode-Gated Local Dependencies
+Install **only** what your chosen mode needs (the agent checks `pipeline_discover_environment(mode=<A|B|C|D>)` first and skips unnecessary installs):
+
+| Module | Mode A / B / C | Mode D (Nano Banana) |
+| :--- | :---: | :---: |
+| **[Auto_Vtb_beta (2.4 beta)](https://github.com/lTwTlol/Auto_Vtb_beta)** (based on **[psd2live](https://github.com/tsunehimatoi/psd2live)**) | Required | **Required** |
+| **Lightweight Python** (`pillow`, `numpy`, `scipy`, `opencv-python`, `psd-tools`) | Included in `see-through` venv | **Required** (~150 MB CPU-only) |
+| **[see-through](https://github.com/shitagaki-lab/see-through)** (CUDA PyTorch + LayerDiff3D + Marigold) | Required | **Not required** |
+| **`RealESRGAN_x4plus_anime_6B.pth`** (local 3×/4× GPU SR) | Required | **Not required** *(optional opt-in via `--use-sr`)* |
+| **Java 21+** | Mode A headless CLI only | Optional |
 
 ### 2. Install & Configure MCP Servers
 ```bash
@@ -107,11 +142,11 @@ Register `live2d-pipeline` alongside Auto_Vtb's `psd2live` in your MCP config (s
       }
     },
     "live2d-pipeline": {
-      "command": "<PATH_TO_SEETHROUGH_VENV>\\Scripts\\python.exe",
+      "command": "<PATH_TO_PYTHON_OR_SEETHROUGH_VENV>\\python.exe",
       "args": ["<PATH_TO_REPO>\\scripts\\live2d_pipeline_mcp.py"],
       "env": {
-        "SEETHROUGH_DIR": "<PATH_TO_SEETHROUGH_REPO>",
-        "AUTO_VTB_DIR": "<PATH_TO_AUTO_VTB_2.4_BETA>"
+        "AUTO_VTB_DIR": "<PATH_TO_AUTO_VTB_2.4_BETA>",
+        "SEETHROUGH_DIR": "<OPTIONAL_ONLY_FOR_MODES_A_B_C>"
       }
     }
   }
@@ -139,11 +174,11 @@ All PSD2Live workspaces (`agent-workspaces/`, `tmp/`), VTS auth tokens (`vts_aut
 
 <a id="tools"></a>
 
-## 🛠️ `live2d-pipeline` MCP Tools (20 Tools)
+## 🛠️ `live2d-pipeline` MCP Tools (25 Tools)
 
 | Tool Name | Mode / Phase | Description |
 | :--- | :---: | :--- |
-| `pipeline_discover_environment` | Discovery | Auto-discover local `Auto_Vtb`, `see-through`, CUDA Python venv, `Project` root & VTS `Live2DModels` |
+| `pipeline_discover_environment` | Discovery | Auto-discover local `Auto_Vtb`, Python, `Project` root, VTS & **mode-gated dependency readiness** (`A/B/C/D`) |
 | `pipeline_cleanup_auto_vtb_temp` | Safety | Purge stale `psd2live-*` temp dirs on `C:` & `<CHAR_DIR>/project/.auto_vtb_tmp` |
 | `project_open` | Mode A/B/C | Open `.psd2live` or `.psd` in Auto_Vtb GUI via Windows UIA with E:-drive temp isolation |
 | `project_export` | Mode A/B | Export Cubism 5 model via Windows UIA (`Ctrl+Shift+G`) and wait for `.moc3` completion |
@@ -163,6 +198,11 @@ All PSD2Live workspaces (`agent-workspaces/`, `tmp/`), VTS auth tokens (`vts_aut
 | `pipeline_vts_live_calibrate` | Mode B / 7B | Live VTS Public API (`ws://127.0.0.1:8001`) webcam calibration for L/R height & `AngleX` bounds |
 | `pipeline_inject_vts_hand_tracking` | Mode B / 7B | Inject `vts-webcam` (primary) or `mph-android` (backup) hand-tracking config into `.vtube.json` |
 | `pipeline_archive_project` | 7 | Archive editable `_3x_HD.psd`, `.cmo3`, `.psd2live.json`, repaired PNG layers & script |
+| `pipeline_matte_align_4k` | Mode D | CPU-only white-matte defringe + strict 1-CC + ROI/layer ECC align (`use_sr=false` by default; zero local SR needed) |
+| `pipeline_assemble_hd_psd` | Mode D | Assemble aligned Nano Banana layers directly into a `3840×3840` Auto_Vtb HD PSD (standalone or optional hybrid) + QA preview |
+| `pipeline_mode_d_sync_prune` | Mode D | Manifest-driven live import + pixel-verified sentinel-guarded dead-layer prune + opacity lock + bbox audit |
+| `pipeline_inject_toggle_mode` | Optional Add-on | *(Opt-in, any Mode A/B/D)* Generate & register hotkey-toggled pose expression (e.g. `ParamGamepadMode` + `Alt+G`) in `.model3.json` & `.vtube.json` |
+| `auto_vtb_export_hw_gui` | Mode D / Export | IME-safe Win32 hardware `Ctrl+G` Auto_Vtb export (immune to Chinese IME swallowing `SendKeys`) |
 
 ---
 
@@ -173,17 +213,18 @@ live2d-auto-pipeline/
 ├── README.md                                  # English documentation (default)
 ├── README.zh-CN.md                            # Simplified Chinese documentation
 ├── README.ja.md                               # Japanese documentation
-├── SKILL.md                                   # Main 3-Mode Agent Skill specification
+├── SKILL.md                                   # Main 4-Mode Agent Skill specification
 ├── LICENSE                                    # MIT License
 ├── mcp_config.example.json                    # Example MCP registration config
 ├── assets/                                    # Project icon, banner, workflow diagrams and pose tests
 ├── references/
 │   ├── layer_qa_checklist.md                  # Phase 3: 3× HD artwork QA & repair checklist
-│   └── psd2live_rig_playbook.md               # Phase 4: Mode A/B rigging, risk routing & QA playbook
+│   ├── psd2live_rig_playbook.md               # Phase 4: Mode A/B rigging, risk routing & QA playbook
+│   └── mode_d_refinement_playbook.md          # Mode D: Generative 4K layer polish, outline audit & toggle poses
 ├── resources/
 │   └── .gitkeep                               # RealESRGAN_x4plus_anime_6B.pth (auto-downloaded)
 └── scripts/
-    ├── live2d_pipeline_mcp.py                 # Zero-dependency Stdio MCP server (20 tools)
+    ├── live2d_pipeline_mcp.py                 # Zero-dependency Stdio MCP server (25 tools)
     ├── psd2live_mcp_client.py                 # Streamable HTTP client for Auto_Vtb psd2live MCP
     ├── workspace_discovery.py                 # Portable cross-user environment & PSD2Live root discovery
     ├── step1_seethrough_split.py              # Phase 1: see-through splitting wrapper
@@ -192,6 +233,7 @@ live2d-auto-pipeline/
     ├── step4_auto_vtb_bridge.py               # Phase 4 & 7: Auto_Vtb CLI/GUI/UIA bridge, E:-drive temp guard & archival
     ├── step4a_prep_arm_hand_assets.py         # Phase 4A (Mode B): Generalized arm & 3-view hand prep
     ├── step4b_articulated_arms_hands.py       # Phase 4B (Mode B): Risk-driven articulated arm & 10-finger rig
+    ├── step4c_mode_d_studio_refinement.py     # Mode D: 4K matte/ECC align, pose split, sentinel prune & toggle inject
     ├── step5_rename_cubism_model.py           # Phase 5: Cubism 5 renaming & JSON/atlas validator
     ├── step6_generate_vts_icon.py             # Phase 6: VTube Studio icon + .vtube.json generator
     ├── step7_vts_hand_tracking.py             # Phase 7B (Mode B): VTS webcam & Android tracking injector
