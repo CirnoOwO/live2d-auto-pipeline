@@ -66,6 +66,7 @@ ANIME9_PRESET = [
         "color": {"r": 1.0, "g": 0.82, "b": 0.22, "a": 1.0},
         "params": [
             {"Id": "ParamExpStarEye", "Value": 1.0, "Blend": "Overwrite"},
+            {"Id": "ParamExpHeartEye", "Value": 0.0, "Blend": "Overwrite"},
             {"Id": "ParamExpHappyEye", "Value": 0.0, "Blend": "Overwrite"},
             {"Id": "ParamExpDizzy", "Value": 0.0, "Blend": "Overwrite"},
             {"Id": "ParamBrowLY", "Value": 0.30, "Blend": "Add"},
@@ -174,6 +175,7 @@ ANIME9_PRESET = [
         "color": {"r": 1.0, "g": 0.32, "b": 0.56, "a": 1.0},
         "params": [
             {"Id": "ParamExpHeartEye", "Value": 1.0, "Blend": "Overwrite"},
+            {"Id": "ParamExpStarEye", "Value": 0.0, "Blend": "Overwrite"},
             {"Id": "ParamExpHappyEye", "Value": 0.0, "Blend": "Overwrite"},
             {"Id": "ParamExpDizzy", "Value": 0.0, "Blend": "Overwrite"},
             {"Id": "ParamBrowLY", "Value": 0.25, "Blend": "Add"},
@@ -627,12 +629,18 @@ def bind_blink_guards_live(manifest_path: str) -> dict:
         ]
       },
       "blink_contain_overlays": [
-        {"layer_id": "agent:exp-star-r",  "exp_param": "ParamExpStarEye",  "open_param": "ParamEyeROpen"},
-        {"layer_id": "agent:exp-heart-r", "exp_param": "ParamExpHeartEye", "open_param": "ParamEyeROpen"}
+        {"layer_id": "agent:exp-star-r",      "exp_param": "ParamExpStarEye",  "open_param": "ParamEyeROpen"},
+        {"layer_id": "agent:exp-heart-r",     "exp_param": "ParamExpHeartEye", "open_param": "ParamEyeROpen", "hide_when_params": ["ParamExpStarEye"]},
+        {"layer_id": "agent:exp-gloom-eye-r", "exp_param": "ParamExpGloom",    "open_param": "ParamEyeROpen", "hide_when_params": ["ParamExpHappyEye", "ParamExpDizzy"]}
       ],
-      "checkpoint_summary": "v2.3 blink-proof eye hide & iris overlay blink containment"
+      "yield_mutex_pairs": [
+        {"layer_id": "agent:exp-dizzy-r", "yield_to": "ParamExpHappyEye", "own_param": "ParamExpDizzy"},
+        {"layer_id": "agent:exp-dizzy-l", "yield_to": "ParamExpHappyEye", "own_param": "ParamExpDizzy"}
+      ],
+      "checkpoint_summary": "v2.3 blink guards & composite mutual exclusion bound"
     }
     """
+    import itertools
     from step4b_articulated_arms_hands import Psd2LiveMCP, safe_keyform_set
 
     cfg = json.load(open(manifest_path, encoding="utf-8"))
@@ -699,19 +707,40 @@ def bind_blink_guards_live(manifest_path: str) -> dict:
             })
             head = mcp.next_head(res)
 
+        hide_when = list(item.get("hide_when_params") or [])
         for ov, op_active in DEFAULT_OPACITY_CURVE:
-            head = safe_keyform_set(
-                mcp, head, {"kind": "mesh", "id": mid},
-                {exp_param: 0.0, open_param: ov}, channels={"opacity": 0.0},
-            )
-            head = safe_keyform_set(
-                mcp, head, {"kind": "mesh", "id": mid},
-                {exp_param: 1.0, open_param: ov}, channels={"opacity": op_active},
-            )
-        contained_done.append({"layer_id": lid, "mesh_id": mid, "open_param": open_param})
+            if not hide_when:
+                head = safe_keyform_set(
+                    mcp, head, {"kind": "mesh", "id": mid},
+                    {exp_param: 0.0, open_param: ov}, channels={"opacity": 0.0},
+                )
+                head = safe_keyform_set(
+                    mcp, head, {"kind": "mesh", "id": mid},
+                    {exp_param: 1.0, open_param: ov}, channels={"opacity": op_active},
+                )
+            else:
+                for combo in itertools.product((0.0, 1.0), repeat=len(hide_when)):
+                    extra = dict(zip(hide_when, combo))
+                    any_block = any(v > 0.5 for v in combo)
+                    c0 = {exp_param: 0.0, open_param: ov, **extra}
+                    c1 = {exp_param: 1.0, open_param: ov, **extra}
+                    head = safe_keyform_set(mcp, head, {"kind": "mesh", "id": mid}, c0, channels={"opacity": 0.0})
+                    head = safe_keyform_set(mcp, head, {"kind": "mesh", "id": mid}, c1, channels={"opacity": 0.0 if any_block else op_active})
+        contained_done.append({"layer_id": lid, "mesh_id": mid, "open_param": open_param, "hide_when_params": hide_when})
+
+    mutex_done = []
+    for item in cfg.get("yield_mutex_pairs", []):
+        lid = item["layer_id"]
+        mid = lid_to_mid[lid]
+        head = safe_keyform_set(
+            mcp, head, {"kind": "mesh", "id": mid},
+            {item["yield_to"]: 1.0, item["own_param"]: 1.0},
+            channels={"opacity": 0.0},
+        )
+        mutex_done.append({"layer_id": lid, "mesh_id": mid, "yield_to": item["yield_to"]})
 
     cp = mcp.call("history_checkpoint", {
-        "summary": cfg.get("checkpoint_summary", "v2.3 blink guards bound"),
+        "summary": cfg.get("checkpoint_summary", "v2.3 blink guards & composite mutex bound"),
         "expected_history_head_node_id": head,
     })
     head = mcp.next_head(cp)
@@ -720,6 +749,7 @@ def bind_blink_guards_live(manifest_path: str) -> dict:
         "historyHeadNodeId": head,
         "hidden_native_eyes": hidden_done,
         "blink_contained_overlays": contained_done,
+        "yield_mutex_pairs": mutex_done,
     }
 
 

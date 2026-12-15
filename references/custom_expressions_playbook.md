@@ -31,22 +31,25 @@ python scripts/step4d_expressions_and_compact.py compact-psd2live \
 1. Render the isolated face without eyes (`include_layer_ids=["face#..."]`) to confirm the skin layer underneath both eyes is clean and uninterrupted (required for full-eye-replacement expressions such as Happy Crescent Eyes and Dizzy Spirals).
 2. Draw all expression overlays at **4× supersampling** with premultiplied-alpha downsampling (`INTER_AREA`) so strokes have razor-sharp anime anti-aliasing and zero halo fringes.
 3. For **Happy Crescent Eyes (`^ ^` / `◠ ◠`)**, use a **clean, smooth upward-curving parabolic/circular rainbow arch** matching the character's native dark-brown eyelash tone (plus subtle warm inner core). Avoid wavy S-curve outer wing hooks or dark floating double-eyelid crease lines that look uncanny when animated.
+4. For **Gloom Shadow (`黑脸 / 阴脸`)**, clip a **wide, velvety cool dark violet-slate upper-face shadow** (`RGB≈32,22,52`, `alpha≈0.68`) strictly to the `face` silhouette covering from the top of the forehead all the way down across both brows and eyes to just above the nose bridge (with a smooth `~48 px` cosine-feathered horizontal lower edge fading into the warm cheeks). Avoid noisy vertical black bars over bright bangs — let the bangs pop cleanly in front of the shadowed upper face!
 
 ### Safe Layer Import & Deformer Routing
-- **Unused `semantic_tag="eyewear"` + explicit `side="right"` / `side="left"`**:
+- **Unused `semantic_tag="eyewear"` + explicit `side="right"` / `side="left"` (and `side="none"` strictly for single-CC full-face overlays like Gloom Shadow)**:
   - Guarantees **0 base-rig mesh ID shifts** (`ArtMeshEyewear*` is empty in standard rigs).
   - Passing explicit `side="right"` or `side="left"` (instead of `side="none"`) **prevents Auto_Vtb's bilateral auto-splitter** from breaking multi-component overlays (like Star Eyes with 2 mini sparkles, or Tears with pool + hanging drop) into `:r`/`:l` sublayers!
-- **Parent Deformer & Draw-Order Placement**:
+  - Using **`semantic_tag="eyewear", side="none"`** on the strictly 1-CC `exp-gloom-shadow` allocates the unique unsided `ArtMeshEyewear` slot so future shadow adjustments or draw-order re-insertions NEVER shift `ArtMeshEyewearR*` / `L*`!
+- **Parent Deformer & Draw-Order Placement (Symmetrical Composite Order!)**:
   | Expression Category | Example Layers | Parent Deformer | Draw-Order Insertion | Why |
   | :--- | :--- | :--- | :--- | :--- |
   | **Iris-inside overlays** | `exp-star-r/l`, `exp-heart-r/l`, `exp-gloom-eye-r/l` | `DeformEyeGazeR` / `DeformEyeGazeL` | `above` `irides-r` / `irides-l` | Tracks eyeball gaze (`ParamEyeBallX/Y`) naturally |
   | **Blink-immune eye replacements & waterline** | `exp-happy-r/l`, `exp-dizzy-r/l`, `exp-tears-r/l` | `DeformEyes` | `above` `eyelash-r` / `eyelash-l` | Follows 3D head/face tilt WITHOUT squashing when blinking |
-  | **Cheek blush & under-bangs gloom shadow** | `exp-blush-r/l`, `exp-gloom-shadow` | `DeformFaceContour` | `blush` above `face`; `gloom-shadow` above `eyelash-l` (BELOW `front hair`) | Forehead shadow naturally tucks underneath bangs |
-  | **Over-bangs anime symbols** | `exp-gloom-lines`, `exp-sweat`, `exp-angry` | `DeformFaceContour` / `DeformHeadContainer` | `above` `front hair` (below hairpins/hat) | Follows 3D head rotation cleanly on top of bangs |
+  | **Cheek blush** | `exp-blush-r/l` | `DeformFaceContour` | `above` `face` | Stacks cleanly underneath eyes & lower cheek shadow transition |
+  | **Wide upper-face gloom shadow** | `exp-gloom-shadow` (`side="none"`, 1-CC) | `DeformFaceContour` | **`below` `front hair`** *(ABOVE ALL R/L eye expressions!)* | Shades BOTH L/R eyes, happy arcs, dizzy spirals & tears 100% symmetrically while bright bangs stay crisp in front! |
+  | **Over-bangs anime symbols** | `exp-sweat`, `exp-angry` | `DeformHeadContainer` | `above` `front hair` (below hairpins/hat) | Follows 3D head rotation cleanly on top of bangs |
 
 ---
 
-## 3. Three Mandatory Rigging Laws (Blink Containment, Blink-Proof Hiding & Slot-Swap Audit)
+## 3. Four Mandatory Rigging Laws (Blink Containment, Blink-Proof Hiding, Slot-Swap Audit & Composite Mutex)
 
 ### Law 1 — Blink Containment for Iris-Inside Overlays (Zero Poke-Out When Blinking!)
 Iris overlays placed in `DeformEyeGazeR/L` do NOT inherit `ArtMeshIrides`'s native clipping mask automatically. If left with only a 1D `ParamExp*` opacity axis, stars and hearts will **poke straight out of closed eyelids** whenever the user blinks!
@@ -67,8 +70,18 @@ Auto_Vtb's native `ArtMeshEyewhiteR/L` and `ArtMeshIridesR/L` ALREADY carry a 5-
 
 **Mandatory Fix**: Always inspect `object_get` for the exact `ParamEyeL/ROpen` opacity keys and zero **EVERY SINGLE ONE** (`[0.0, 0.1, 0.175, 0.25, 1.0]`) across all active states `(Happy=1, Dizzy=0)`, `(Happy=0, Dizzy=1)`, `(Happy=1, Dizzy=1)` on all 4 meshes (`eyewhite-r/l`, `irides-r/l`).
 
-### Law 3 — Display-ID Slot-Swap Audit After Layer Replacement
-Auto_Vtb numbers `ArtMeshEyewearR*` / `L*` sequentially by draw order and attaches keyform channels to display IDs. If you `layer_soft_delete` an expression mesh and re-import a replacement in a neighboring draw-order position, adjacent `ArtMeshEyewear*` siblings can swap display IDs (and opacity parameters!). Always snapshot before/after mesh IDs and inspect `object_get` channels + live renders of ALL affected expressions after any replacement.
+### Law 3 — Display-ID Slot-Swap Audit & Delta-Protected Mute Rule
+Auto_Vtb numbers `ArtMeshEyewearR*` / `L*` sequentially by draw order and attaches both channel AND geometry delta tables to display IDs.
+- **NEVER `layer_soft_delete` an `ArtMeshEyewearR/L*` mesh sitting ABOVE another `ArtMeshEyewearR/L*` mesh that already carries `rig_transform` geometry deltas** (shifting IDs triggers `position deltas size mismatch`!). Mute the obsolete mesh (`opacity = 0.0` across all keys) instead, or put single-CC face-wide overlays on the unique unsided `side="none"` slot (`ArtMeshEyewear`).
+- After any layer replacement, snapshot before/after mesh IDs and inspect `object_get` channels + live renders of ALL sibling expressions.
+
+### Law 4 — Composite Expression Symmetry & All-Pairs Mutual Exclusion (Zero Ghost Blobs or Collisions!)
+When users stack multiple expressions simultaneously (e.g., **Gloom + Happy Crescent** for a yandere smile, **Gloom + Dizzy**, **Gloom + Heart Eyes**, **Happy + Tears**, or pressing **Star** then **Heart**), four hidden composite failures occur unless guarded at both rig and `.exp3.json` level:
+1. **Hide `exp-gloom-eye-r/l` under `HappyEye` & `Dizzy`**: Even though `ParamExpGloom` stays `1.0` so the dramatic upper-face shadow remains active during `Gloom + Happy` or `Gloom + Dizzy`, the iris-darkening ovals (`exp-gloom-eye-r/l`) MUST bind a 4D opacity table `(ParamExpGloom, ParamEyeOpen, ParamExpHappyEye, ParamExpDizzy)` that zeros them across ALL 6 blink keys whenever `ParamExpHappyEye == 1.0` OR `ParamExpDizzy == 1.0` — otherwise two dark oval blobs float behind the smile arcs / dizzy spirals!
+2. **Symmetrical Shadow Draw Order (`below front hair`)**: NEVER insert `exp-gloom-shadow` `above eyelash-l` if `happy-r` / `dizzy-r` / `tears-r` were inserted `above eyelash-r` (below `eyelash-l`) — that splits R & L eyes across the shadow plane (one eye dark, one eye bright!). Always insert `exp-gloom-shadow` directly **`below front hair`** (above ALL L & R eye expressions) for 100% left-right symmetry.
+3. **Dual-Layer `Star ↔ Heart` & `Happy ↔ Dizzy` Mutual Exclusion**:
+   - `.exp3.json` level: `star_eye` overwrites `ParamExpHeartEye=0.0` (and vice versa), `happy_eye` overwrites `ParamExpDizzy=0.0` (and vice versa).
+   - Rig level (`step4d_expressions_and_compact.py bind-blink-guards` via `hide_when_params` & `yield_mutex_pairs`): `exp-dizzy-r/l` yields to `HappyEye` at `(1,1)->0.0`, and `exp-heart-r/l` yields to `StarEye` at `ParamExpStarEye==1.0` across all blink keys — zero overlap even if both parameters are driven simultaneously!
 
 ---
 
@@ -81,5 +94,5 @@ Use `pipeline_inject_custom_expressions` (or `step4d_expressions_and_compact.py 
   - Numpad digits `0..9`: **`"Numpad0"` .. `"Numpad9"`**
   - Clear all expressions: `Action: "RemoveAllExpressions"` bound to **`Alt + N0`** (`Alt+0`)
 - **Mandatory Live Render Verification Before Export**:
-  - Render ALL 9 expressions + multi-stop blink sweep (`Open = 1.0, 0.50, 0.25, 0.0`) for Star, Heart, Gloom, Happy Crescent, and Dizzy + 3D head tilt + Gamepad Mode stacking.
+  - Render ALL 9 expressions + multi-stop blink sweep (`Open = 1.0, 0.50, 0.25, 0.0`) for Star, Heart, Gloom, Happy Crescent, and Dizzy + **12-combo composite matrix** (`Gloom+Happy+Blush`, `Gloom+Dizzy`, `Gloom+Heart`, `Gloom+Star`, `Gloom+Tears`, `Gloom+Happy@Open=0.25`, `Star+Heart` mutex, `Happy+Dizzy` mutex, `Happy+Tears`, 3D tilt, Gamepad stacking).
   - Run `pipeline_rename_validate` (`Live2DCubismCore.dll` full-parameter canary sweep) on the final deployed model directory.

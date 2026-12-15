@@ -89,13 +89,15 @@
 
 Built with **Mode D** (Nano Banana high-resolution layer splitting + 1:1 outline cleanup) — continuous dark anime outlines across the hat rim, back hair, collar arch, raised sleeves, ruffled cuffs, thighs, and skirt hem.
 
-### Optional Add-on · Custom 9-Expression Anime Pack (`Alt+1..9`) & Blink-Proof Guards
+### Optional Add-on · Custom 9-Expression Anime Pack (`Alt+1..9`) & Blink / Composite Guards
 
-![Nine 4× supersampled custom anime expressions rendered live in Auto_Vtb: Star Eyes, Blush, Gloom Shadow, Tears, Happy Crescent Eyes, Sweatdrop, Angry Vein, Dizzy Spirals, and Heart Eyes](./assets/expressions-addon.jpg)
+![Nine 4× supersampled custom anime expressions rendered live in Auto_Vtb: Star Eyes, Blush, Wide Upper-Face Gloom Shadow, Tears, Happy Crescent Eyes, Sweatdrop, Angry Vein, Dizzy Spirals, and Heart Eyes](./assets/expressions-addon.jpg)
 
-Replaces generic built-in presets with 9 crisp 4× supersampled overlays bound to main-row **`Alt+1`–`Alt+9`** (+ **`Alt+0`** Clear All, fully stackable with Gamepad Mode `Alt+G`). Iris overlays squash and fade inside closing eyelids, while Happy Crescent and Dizzy eyes zero all 5 native blink keys so original eyes never bleed through:
+Replaces generic built-in presets with 9 crisp 4× supersampled overlays bound to main-row **`Alt+1`–`Alt+9`** (+ **`Alt+0`** Clear All, fully stackable with Gamepad Mode `Alt+G`). Iris overlays squash and fade inside closing eyelids, Happy Crescent and Dizzy eyes zero all 5 native blink keys, wide upper-face Gloom Shadow sits symmetrically `below front hair` while hiding dimmed iris ovals under Happy/Dizzy, and competing eye overlays enforce dual-layer `.exp3.json` + rig mutex:
 
 ![Before vs After blink containment and happy-eye fix: closed-eye heart and star poke-out resolved with vertical eyelid squash and zero opacity, and uncanny leaky smile eye replaced by clean crescent v2 with zero native eye bleed-through](./assets/blink-fix-v23.jpg)
+
+![Before vs After composite expression audit: Gloom+Happy dark oval blobs and Gloom+Dizzy left-right shading asymmetry fixed with symmetrical shadow placement below front hair, 4D gloom-eye hiding, and Star/Heart & Happy/Dizzy dual-layer mutex](./assets/composite-fix-v23.jpg)
 
 ### Optional Add-on · Hotkey-toggled 5-finger Gamepad Mode (`Alt+G`)
 
