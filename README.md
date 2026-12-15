@@ -21,7 +21,7 @@
 - **Optional Add-ons (Any Mode A / B / D, opt-in only)**:
   - **Custom 9-Expression Anime Pack (`Alt+1..9` / `Alt+0`)**: 4× supersampled custom overlays (Star Eyes, Blush, Gloom Shadow, Tears, Happy Crescent Eyes, Sweatdrop, Angry Vein, Dizzy Spirals, Heart Eyes) with **blink-contained iris squash/fade** (zero poke-out on closed eyes), **5-key blink-proof native eye hiding**, and verified VTube Studio `UnityRawInput.RawKey` hotkeys (`N1..N9` / `N0`, or `Numpad1..9`).
   - **Hotkey-Toggled Pose/Prop Modes (e.g. Gamepad Mode `Alt+G`)**: Mandatory `3×` zoomed **5-finger ergonomic grip audit**, enclosed thumb-gap matting, and 3-way sleeve/vest depth split.
-  - **Lossless `.psd2live` History Compactor (`pipeline_compact_psd2live`)**: Collapses multi-thousand-snapshot projects down to 1 clean root HEAD node (up to **48× lower uncompressed RAM footprint** — solving `Java heap space` OOM and slow saves).
+  - **`Java heap space` Anti-OOM Dual-Guard (`ensure_auto_vtb_cfg_workspace` + `pipeline_compact_psd2live`)**: Automatically enforces a RAM-aware JVM `-Xmx` floor in `Auto_Vtb.cfg` (`8g`/`10g`/`12g`, never downgrading higher user values) AND losslessly collapses multi-thousand-snapshot `.psd2live` archives down to 1 clean root HEAD node (up to **48× lower uncompressed RAM footprint** — eliminating `Java heap space` OOM crashes and slow saves).
 
 <details>
 <summary>Layer preparation, rigging and export settings</summary>

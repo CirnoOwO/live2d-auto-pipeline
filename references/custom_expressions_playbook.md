@@ -4,13 +4,16 @@ This optional add-on playbook applies to **any execution mode (Mode A / Mode B /
 
 ---
 
-## 1. Lossless `.psd2live` History Compaction (Anti-OOM Guard)
+## 1. `Java heap space` Anti-OOM Dual-Guard (Auto `-Xmx` Floor + Lossless `.psd2live` Compaction)
 
 ### Why It Happens
-Every `psd2live` MCP mutation (`keyform_set`, `rig_transform`, `layer_add_from_asset`, etc.) appends a full revision snapshot JSON (`~7–9 MB` uncompressed) inside `workspace/<projectId>/history/snapshots/`. After hundreds or thousands of iterative calls, a `.psd2live` archive can bloat to `1.5–2.5 GB` compressed — expanding to **`15–20+ GB` uncompressed** when Auto_Vtb loads or saves it, triggering `Java heap space` OOM crashes or 10+ minute save hangs.
+Every `psd2live` MCP mutation (`keyform_set`, `rig_transform`, `layer_add_from_asset`, etc.) appends a full revision snapshot JSON (`~7–9 MB` uncompressed) inside `workspace/<projectId>/history/snapshots/`. After hundreds or thousands of iterative calls, a `.psd2live` archive can bloat to `1.5–2.5 GB` compressed — expanding to **`15–20+ GB` uncompressed** when Auto_Vtb loads or saves it, triggering `Java heap space` OOM crashes or 10+ minute save hangs even if `-Xmx` is raised to `14g`.
 
-### Fix (`pipeline_compact_psd2live`)
-Run before starting a major new add-on session (or whenever `.psd2live` exceeds `~500 MB` / 200+ history nodes):
+### Guard 1 — Automatic RAM-Aware JVM `-Xmx` Floor (`step4_auto_vtb_bridge.py`)
+`ensure_auto_vtb_cfg_workspace()` (invoked automatically on `auto_vtb_launch` / `project_open`) inspects host physical RAM and ensures `Auto_Vtb/app/Auto_Vtb.cfg` has an adequate `-Xmx` floor (`>= 32 GB` RAM → `-Xmx12g`, `>= 24 GB` → `-Xmx10g`, `>= 16 GB` → `-Xmx8g`, never downgrading a higher user-configured value).
+
+### Guard 2 — Lossless `.psd2live` History Compaction (`pipeline_compact_psd2live`)
+Run before starting a major new add-on session, whenever `.psd2live` exceeds `~500 MB` / `>200` history nodes, or immediately after any `Java heap space` OOM / save hang:
 ```bash
 python scripts/step4d_expressions_and_compact.py compact-psd2live \
   --input <CHAR_DIR>/project/<Model>_v2.psd2live \

@@ -45,6 +45,9 @@ This skill orchestrates the complete workflow from a single front-facing anime i
 >   - **`<WORKSPACE_ROOT>\PSD2Live\vts_auth_token.txt`**: VTS Public API calibration token (`step7b_vts_live_calibrate.py`).
 >   - **`<SEETHROUGH_DIR>\models\.cache\`**: Default `HF_HOME` / `TORCH_HOME` cache for `see-through`.
 > - Always stage the working 3× HD PSD inside **`<CHAR_DIR>\project\<ModelName>_3x_HD.psd`** BEFORE opening it in Auto_Vtb, so even Auto_Vtb's `"PSD 同目录"` option ALWAYS saves `<ModelName>.psd2live` inside `<CHAR_DIR>\project\`.
+> **`Java heap space` Anti-OOM Dual-Guard Rule (Mandatory Across ALL Modes A / B / C / D)**:
+> - **Guard 1 — Automatic JVM `-Xmx` Floor (`step4_auto_vtb_bridge.py:ensure_auto_vtb_cfg_workspace`)**: On every `auto_vtb_launch` / `project_open`, Auto_Vtb's `app/Auto_Vtb.cfg` automatically enforces a RAM-aware JVM heap floor (`>= 32 GB` host RAM → `-Xmx12g`; `>= 24 GB` → `-Xmx10g`; `>= 16 GB` → `-Xmx8g`, never downgrading a higher user-configured `-Xmx`).
+> - **Guard 2 — Lossless `.psd2live` History Compaction (`live2d-pipeline.pipeline_compact_psd2live`)**: Every MCP mutation appends a full `~7–9 MB` JSON revision snapshot inside `.psd2live` (2,778 snapshots = `20.28 GB` uncompressed, crashing JVM with `Java heap space` or freezing `Ctrl+S` for 10+ minutes even at `-Xmx14g`!). **Immediately run `pipeline_compact_psd2live`** whenever a `.psd2live` exceeds `~500 MB` / `>200` snapshots, before starting any major new refinement/add-on session, or the instant `Java heap space` OOM / slow save occurs — collapsing history losslessly to 1 clean root HEAD node (up to **48× lower RAM footprint**).
 
 ---
 

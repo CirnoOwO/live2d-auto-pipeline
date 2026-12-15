@@ -21,6 +21,7 @@ import json
 import math
 import os
 import os.path as osp
+import re
 import shutil
 import subprocess
 import sys
@@ -52,13 +53,76 @@ AUTO_VTB_TMP_SUBDIR = ".auto_vtb_tmp"
 _TEMP_PREFIXES = ("psd2live-project-", "psd2live-cubism-", "psd2live-export-")
 
 
+def _detect_host_ram_gb() -> float:
+    """Detect total host physical RAM in GiB using stdlib only (Windows / Linux / macOS)."""
+    try:
+        if os.name == "nt":
+            class _MEMORYSTATUSEX(ctypes.Structure):
+                _fields_ = [
+                    ("dwLength", ctypes.c_ulong),
+                    ("dwMemoryLoad", ctypes.c_ulong),
+                    ("ullTotalPhys", ctypes.c_ulonglong),
+                    ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong),
+                    ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong),
+                    ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+                ]
+            st = _MEMORYSTATUSEX()
+            st.dwLength = ctypes.sizeof(_MEMORYSTATUSEX)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st)):
+                return st.ullTotalPhys / (1024.0 ** 3)
+        elif osp.isfile("/proc/meminfo"):
+            with open("/proc/meminfo", encoding="utf-8", errors="ignore") as f:
+                for ln in f:
+                    if ln.startswith("MemTotal:"):
+                        return int(ln.split()[1]) / (1024.0 ** 2)
+        elif sys.platform == "darwin":
+            out = subprocess.check_output(["sysctl", "-n", "hw.memsize"], text=True).strip()
+            return int(out) / (1024.0 ** 3)
+    except Exception:
+        pass
+    return 16.0
+
+
+def _recommended_xmx_gb(ram_gb: float) -> int:
+    if ram_gb >= 31.0:
+        return 12
+    if ram_gb >= 23.0:
+        return 10
+    if ram_gb >= 15.0:
+        return 8
+    if ram_gb >= 11.0:
+        return 6
+    return 4
+
+
+def _parse_xmx_mb(line: str) -> int:
+    m = re.match(r"^java-options=-Xmx(\d+)([kKmMgG]?)$", line.strip())
+    if not m:
+        return 0
+    val = int(m.group(1))
+    unit = m.group(2).lower()
+    if unit == "g":
+        return val * 1024
+    if unit == "m":
+        return val
+    if unit == "k":
+        return max(1, val // 1024)
+    return max(1, val // (1024 * 1024))
+
+
 def ensure_auto_vtb_cfg_workspace(
     auto_vtb_dir: str = "",
     agent_store_dir: str = "",
     tmp_dir: str = "",
+    min_xmx_gb: int = 0,
 ) -> dict:
     """Ensure `<AUTO_VTB_DIR>\\app\\Auto_Vtb.cfg` pins `-Dpsd2live.agent.store` and `-Djava.io.tmpdir`
-    inside the user's install root (`<WORKSPACE_ROOT>\\PSD2Live\\`) instead of `C:\\Users\\...\\AppData\\Local`."""
+    inside the user's install root (`<WORKSPACE_ROOT>\\PSD2Live\\`) instead of `C:\\Users\\...\\AppData\\Local`,
+    AND enforces a RAM-aware JVM `-Xmx` floor to prevent `Java heap space` OOM crashes (never downgrading a
+    higher user-configured `-Xmx`)."""
     av_dir = osp.abspath(auto_vtb_dir or AUTO_VTB_DIR)
     if not av_dir or not osp.isdir(av_dir):
         return {"ok": False, "reason": "auto_vtb_dir_not_found"}
@@ -72,7 +136,6 @@ def ensure_auto_vtb_cfg_workspace(
     os.makedirs(shared_tmp, exist_ok=True)
 
     # Prefer portable $APPDIR-relative paths when PSD2Live lives as a sibling of Auto_Vtb
-    app_dir = osp.join(av_dir, "app")
     ws_parent = osp.dirname(av_dir)
     if osp.normcase(store_dir) == osp.normcase(osp.join(ws_parent, "PSD2Live", "agent-workspaces")):
         store_opt = r"$APPDIR\..\..\PSD2Live\agent-workspaces"
@@ -83,17 +146,40 @@ def ensure_auto_vtb_cfg_workspace(
     else:
         tmp_opt = shared_tmp
 
+    host_ram_gb = _detect_host_ram_gb()
+    target_xmx_gb = int(min_xmx_gb) if min_xmx_gb > 0 else _recommended_xmx_gb(host_ram_gb)
+    target_xmx_mb = target_xmx_gb * 1024
+
     with open(cfg_path, "rb") as f:
         raw = f.read()
     eol = "\r\n" if b"\r\n" in raw else "\n"
     lines = raw.decode("utf-8", errors="replace").splitlines()
 
-    filtered = [
-        ln for ln in lines
-        if not ln.startswith("java-options=-Dpsd2live.agent.store=")
-        and not ln.startswith("java-options=-Djava.io.tmpdir=")
-    ]
-    new_lines = filtered + [
+    xmx_before = ""
+    xmx_after = ""
+    xmx_found = False
+    filtered = []
+    for ln in lines:
+        if ln.startswith("java-options=-Dpsd2live.agent.store=") or ln.startswith("java-options=-Djava.io.tmpdir="):
+            continue
+        cur_mb = _parse_xmx_mb(ln)
+        if cur_mb > 0:
+            xmx_found = True
+            xmx_before = ln.split("=", 1)[1]
+            if cur_mb < target_xmx_mb:
+                filtered.append(f"java-options=-Xmx{target_xmx_gb}g")
+                xmx_after = f"-Xmx{target_xmx_gb}g"
+            else:
+                filtered.append(ln)
+                xmx_after = xmx_before
+            continue
+        filtered.append(ln)
+
+    new_lines = list(filtered)
+    if not xmx_found:
+        xmx_after = f"-Xmx{target_xmx_gb}g"
+        new_lines.append(f"java-options={xmx_after}")
+    new_lines += [
         f"java-options=-Dpsd2live.agent.store={store_opt}",
         f"java-options=-Djava.io.tmpdir={tmp_opt}",
     ]
@@ -106,6 +192,9 @@ def ensure_auto_vtb_cfg_workspace(
         "ok": True,
         "cfg_path": cfg_path,
         "changed": changed,
+        "host_ram_gb": round(host_ram_gb, 1),
+        "xmx_before": xmx_before or "(unset)",
+        "xmx_after": xmx_after,
         "agent_store": store_dir,
         "agent_store_opt": store_opt,
         "tmp_dir": shared_tmp,
