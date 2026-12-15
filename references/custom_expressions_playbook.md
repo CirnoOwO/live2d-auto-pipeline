@@ -1,0 +1,82 @@
+# Custom Anime Expression Pack & `.psd2live` Anti-OOM Compaction Playbook (v2.3)
+
+This optional add-on playbook applies to **any execution mode (Mode A / Mode B / Mode D)** whenever a user asks to replace Auto_Vtb's generic built-in expressions with custom hand-crafted anime overlays (e.g., Star Eyes, Blush, Gloom Shadow, Tears, Happy Crescent Eyes, Sweatdrop, Angry Vein, Dizzy Spirals, Heart Eyes), or when a long iterative MCP rigging session causes `.psd2live` save freezes or `Java heap space` OOM crashes.
+
+---
+
+## 1. Lossless `.psd2live` History Compaction (Anti-OOM Guard)
+
+### Why It Happens
+Every `psd2live` MCP mutation (`keyform_set`, `rig_transform`, `layer_add_from_asset`, etc.) appends a full revision snapshot JSON (`~7–9 MB` uncompressed) inside `workspace/<projectId>/history/snapshots/`. After hundreds or thousands of iterative calls, a `.psd2live` archive can bloat to `1.5–2.5 GB` compressed — expanding to **`15–20+ GB` uncompressed** when Auto_Vtb loads or saves it, triggering `Java heap space` OOM crashes or 10+ minute save hangs.
+
+### Fix (`pipeline_compact_psd2live`)
+Run before starting a major new add-on session (or whenever `.psd2live` exceeds `~500 MB` / 200+ history nodes):
+```bash
+python scripts/step4d_expressions_and_compact.py compact-psd2live \
+  --input <CHAR_DIR>/project/<Model>_v2.psd2live \
+  --output <CHAR_DIR>/project/<Model>_v3_compact.psd2live
+```
+- Retains **100%** of the current rig state (HEAD snapshot, all layers, meshes, deformers, parameters, keyforms, physics, source PSD, images, assets, blobs, `workspace.json`).
+- Collapses all obsolete historical snapshots down to a single clean root HEAD node (`parentId` removed, `nodeOrder: [headNodeId]`), optionally prunes cached `views/` & `view-images/`, recalculates every SHA-256 entry in `manifest.json`, and verifies zip integrity via `zipfile.testzip()`.
+- Typical result: **`2,069 MB` zip (`20.28 GB` uncompressed, 2,778 snapshots) → `352 MB` zip (`435 MB` uncompressed, 1 clean root node) — 48× lower RAM footprint**, opening and saving in seconds.
+
+---
+
+## 2. Custom Anime Expression Pack Architecture (9 Classic Expressions)
+
+### Pre-Flight Face Inspection
+1. Render the isolated face without eyes (`include_layer_ids=["face#..."]`) to confirm the skin layer underneath both eyes is clean and uninterrupted (required for full-eye-replacement expressions such as Happy Crescent Eyes and Dizzy Spirals).
+2. Draw all expression overlays at **4× supersampling** with premultiplied-alpha downsampling (`INTER_AREA`) so strokes have razor-sharp anime anti-aliasing and zero halo fringes.
+3. For **Happy Crescent Eyes (`^ ^` / `◠ ◠`)**, use a **clean, smooth upward-curving parabolic/circular rainbow arch** matching the character's native dark-brown eyelash tone (plus subtle warm inner core). Avoid wavy S-curve outer wing hooks or dark floating double-eyelid crease lines that look uncanny when animated.
+
+### Safe Layer Import & Deformer Routing
+- **Unused `semantic_tag="eyewear"` + explicit `side="right"` / `side="left"`**:
+  - Guarantees **0 base-rig mesh ID shifts** (`ArtMeshEyewear*` is empty in standard rigs).
+  - Passing explicit `side="right"` or `side="left"` (instead of `side="none"`) **prevents Auto_Vtb's bilateral auto-splitter** from breaking multi-component overlays (like Star Eyes with 2 mini sparkles, or Tears with pool + hanging drop) into `:r`/`:l` sublayers!
+- **Parent Deformer & Draw-Order Placement**:
+  | Expression Category | Example Layers | Parent Deformer | Draw-Order Insertion | Why |
+  | :--- | :--- | :--- | :--- | :--- |
+  | **Iris-inside overlays** | `exp-star-r/l`, `exp-heart-r/l`, `exp-gloom-eye-r/l` | `DeformEyeGazeR` / `DeformEyeGazeL` | `above` `irides-r` / `irides-l` | Tracks eyeball gaze (`ParamEyeBallX/Y`) naturally |
+  | **Blink-immune eye replacements & waterline** | `exp-happy-r/l`, `exp-dizzy-r/l`, `exp-tears-r/l` | `DeformEyes` | `above` `eyelash-r` / `eyelash-l` | Follows 3D head/face tilt WITHOUT squashing when blinking |
+  | **Cheek blush & under-bangs gloom shadow** | `exp-blush-r/l`, `exp-gloom-shadow` | `DeformFaceContour` | `blush` above `face`; `gloom-shadow` above `eyelash-l` (BELOW `front hair`) | Forehead shadow naturally tucks underneath bangs |
+  | **Over-bangs anime symbols** | `exp-gloom-lines`, `exp-sweat`, `exp-angry` | `DeformFaceContour` / `DeformHeadContainer` | `above` `front hair` (below hairpins/hat) | Follows 3D head rotation cleanly on top of bangs |
+
+---
+
+## 3. Three Mandatory Rigging Laws (Blink Containment, Blink-Proof Hiding & Slot-Swap Audit)
+
+### Law 1 — Blink Containment for Iris-Inside Overlays (Zero Poke-Out When Blinking!)
+Iris overlays placed in `DeformEyeGazeR/L` do NOT inherit `ArtMeshIrides`'s native clipping mask automatically. If left with only a 1D `ParamExp*` opacity axis, stars and hearts will **poke straight out of closed eyelids** whenever the user blinks!
+
+**Mandatory Fix (`step4d_expressions_and_compact.py bind-blink-guards`)**:
+1. Bind **`rig_transform`** vertical squash toward the closed-eyelid pivot (`pivot=[0.5, 0.72]`) on `ParamEyeROpen` (for `-r`) / `ParamEyeLOpen` (for `-l`):
+   - `Open = 1.00`: `scale=[1.00, 1.00], dy=0.00`
+   - `Open = 0.65`: `scale=[0.99, 0.72], dy=+0.04`
+   - `Open = 0.40`: `scale=[0.95, 0.42], dy=+0.09`
+   - `Open = 0.25`: `scale=[0.90, 0.18], dy=+0.13`
+   - `Open = 0.00`: `scale=[0.85, 0.04], dy=+0.15`
+2. Bind a **2D opacity grid** `(ParamExp*, ParamEyeL/ROpen)` across `[0.0, 0.175, 0.25, 0.40, 0.65, 1.0]`:
+   - `ParamExp* = 0.0` → `0.0` at all 6 keys.
+   - `ParamExp* = 1.0` → `1.0` at `1.0/0.65`, `0.80` at `0.40`, `0.30` at `0.25`, **`0.0` at `0.175` and `0.0`**.
+
+### Law 2 — Blink-Proof Native Eye Hiding (Zero Native-Eye Bleed-Through!)
+Auto_Vtb's native `ArtMeshEyewhiteR/L` and `ArtMeshIridesR/L` ALREADY carry a 5-key opacity axis on `ParamEyeL/ROpen` (`[0.0, 0.1, 0.175, 0.25, 1.0]`). Setting `opacity = 0.0` at only the default `Open = 1.0` leaves `Open = 0.25 / 0.175 / 0.1` untouched — causing original eyes to **fade right back in behind Happy Crescent or Dizzy eyes whenever the user blinks**!
+
+**Mandatory Fix**: Always inspect `object_get` for the exact `ParamEyeL/ROpen` opacity keys and zero **EVERY SINGLE ONE** (`[0.0, 0.1, 0.175, 0.25, 1.0]`) across all active states `(Happy=1, Dizzy=0)`, `(Happy=0, Dizzy=1)`, `(Happy=1, Dizzy=1)` on all 4 meshes (`eyewhite-r/l`, `irides-r/l`).
+
+### Law 3 — Display-ID Slot-Swap Audit After Layer Replacement
+Auto_Vtb numbers `ArtMeshEyewearR*` / `L*` sequentially by draw order and attaches keyform channels to display IDs. If you `layer_soft_delete` an expression mesh and re-import a replacement in a neighboring draw-order position, adjacent `ArtMeshEyewear*` siblings can swap display IDs (and opacity parameters!). Always snapshot before/after mesh IDs and inspect `object_get` channels + live renders of ALL affected expressions after any replacement.
+
+---
+
+## 4. Packaging, VTube Studio `RawKey` Hotkeys & Mandatory Live QA
+
+Use `pipeline_inject_custom_expressions` (or `step4d_expressions_and_compact.py inject-expressions`) after exporting and renaming:
+- **Verified VTube Studio Key Names (`UnityRawInput.RawKey`)**:
+  - Modifier: **`"Alt"`** (matches VTS's normalized saved format)
+  - Main-row top keyboard digits `0..9`: **`"N0"` .. `"N9"`** *(NOT `"Alpha0"`..`"Alpha9"`!)*
+  - Numpad digits `0..9`: **`"Numpad0"` .. `"Numpad9"`**
+  - Clear all expressions: `Action: "RemoveAllExpressions"` bound to **`Alt + N0`** (`Alt+0`)
+- **Mandatory Live Render Verification Before Export**:
+  - Render ALL 9 expressions + multi-stop blink sweep (`Open = 1.0, 0.50, 0.25, 0.0`) for Star, Heart, Gloom, Happy Crescent, and Dizzy + 3D head tilt + Gamepad Mode stacking.
+  - Run `pipeline_rename_validate` (`Live2DCubismCore.dll` full-parameter canary sweep) on the final deployed model directory.

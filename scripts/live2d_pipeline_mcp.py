@@ -481,7 +481,7 @@ TOOLS = [
                 "param_id": {"type": "string", "default": "ParamGamepadMode"},
                 "slug": {"type": "string", "default": "gamepad"},
                 "display_name": {"type": "string", "default": "Gamepad Mode"},
-                "trigger_mod": {"type": "string", "default": "LeftAlt"},
+                "trigger_mod": {"type": "string", "default": "Alt"},
                 "trigger_key": {"type": "string", "default": "G"},
                 "fade_sec": {"type": "number", "default": 0.18},
                 "suppress_hand_tracking": {"type": "boolean", "default": True},
@@ -492,14 +492,58 @@ TOOLS = [
     {
         "name": "auto_vtb_export_hw_gui",
         "description": (
-            "Mode D / IME-Safe Export: Focus Auto_Vtb and trigger export via Win32 hardware keybd_event(Ctrl+G) "
-            "(immune to Windows Chinese IME swallowing UIA SendKeys), then wait until psd2live MCP reports idle."
+            "Mode D / IME-Safe Export: Focus Auto_Vtb (Per-Monitor-V2 DPI-aware) and trigger export via "
+            "PrintWindow purple-button detection or hardware keybd_event(Ctrl+G), then wait until psd2live MCP reports idle."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "wait_timeout": {"type": "integer", "default": 90},
             },
+        },
+    },
+    {
+        "name": "pipeline_compact_psd2live",
+        "description": (
+            "Lossless .psd2live History Compactor (Anti-OOM): Collapses bloated Auto_Vtb / PSD2Live history archives "
+            "(hundreds or thousands of iterative MCP snapshots that cause Java heap space OOM or multi-minute save freezes) "
+            "down to a single clean root HEAD node while preserving 100% of current layers, meshes, deformers, keyforms, "
+            "parameters, physics, assets, and source PSD, recomputing all manifest.json SHA-256 checksums and verifying zip integrity."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "input_path": {"type": "string", "description": "Absolute path to the source .psd2live project archive."},
+                "output_path": {"type": "string", "description": "Optional output path (defaults to <stem>_compact.psd2live)."},
+                "keep_views": {"type": "boolean", "default": False, "description": "Keep cached MCP views/view-images (default false to save space)."},
+                "in_place": {"type": "boolean", "default": False, "description": "Atomically overwrite input_path after zip verification."},
+            },
+            "required": ["input_path"],
+        },
+    },
+    {
+        "name": "pipeline_inject_custom_expressions",
+        "description": (
+            "Optional Add-on (Any Mode A/B/D): Package a custom anime expression pack (built-in 9-expression `anime9` suite "
+            "or custom spec_json) into an exported Cubism 5 model directory: optionally removes Auto_Vtb's 7 generic built-in "
+            "presets while preserving custom pose toggles (e.g. Gamepad Mode Alt+G), validates every parameter ID against .cdi3.json, "
+            "updates .model3.json, and binds verified VTube Studio UnityRawInput.RawKey hotkeys (main-row Alt+N1..N9/N0 or numpad) "
+            "into desktop and Android .vtube.json configs."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "model_dir": {"type": "string", "description": "Exported Cubism 5 model directory."},
+                "name": {"type": "string", "description": "Clean ASCII Cubism model name."},
+                "preset": {"type": "string", "enum": ["anime9", "custom"], "default": "anime9"},
+                "spec_json": {"type": "string", "description": "Path to custom expression spec JSON (when preset='custom')."},
+                "remove_autovtb_presets": {"type": "boolean", "default": True, "description": "Delete Auto_Vtb's 7 built-in presets."},
+                "key_mode": {"type": "string", "enum": ["main", "numpad"], "default": "main", "description": "main (N1..N9/N0) or numpad (Numpad1..9/0)."},
+                "trigger_mod": {"type": "string", "default": "Alt"},
+                "fade_sec": {"type": "number", "default": 0.16},
+                "add_clear_hotkey": {"type": "boolean", "default": True, "description": "Also bind Alt+0 (RemoveAllExpressions)."},
+            },
+            "required": ["model_dir", "name"],
         },
     },
 ]
@@ -792,7 +836,7 @@ def dispatch_tool(name: str, arguments: dict) -> dict:
             "--param-id", args.get("param_id", "ParamGamepadMode"),
             "--slug", args.get("slug", "gamepad"),
             "--display-name", args.get("display_name", "Gamepad Mode"),
-            "--trigger-mod", args.get("trigger_mod", "LeftAlt"),
+            "--trigger-mod", args.get("trigger_mod", "Alt"),
             "--trigger-key", args.get("trigger_key", "G"),
             "--fade-sec", str(args.get("fade_sec", 0.18)),
         ]
@@ -806,6 +850,34 @@ def dispatch_tool(name: str, arguments: dict) -> dict:
             ["export-hw-ctrl-g", "--wait-timeout", str(args.get("wait_timeout", 90))],
             timeout=int(args.get("wait_timeout", 90)) + 30,
         )
+
+    if name == "pipeline_compact_psd2live":
+        cli = ["compact-psd2live", "--input", args["input_path"]]
+        if args.get("output_path"):
+            cli += ["--output", args["output_path"]]
+        if args.get("keep_views"):
+            cli.append("--keep-views")
+        if args.get("in_place"):
+            cli.append("--in-place")
+        return _run_script("step4d_expressions_and_compact.py", cli, timeout=300)
+
+    if name == "pipeline_inject_custom_expressions":
+        cli = [
+            "inject-expressions",
+            "--model-dir", args["model_dir"],
+            "--name", args["name"],
+            "--preset", args.get("preset", "anime9"),
+            "--key-mode", args.get("key_mode", "main"),
+            "--trigger-mod", args.get("trigger_mod", "Alt"),
+            "--fade-sec", str(args.get("fade_sec", 0.16)),
+        ]
+        if args.get("spec_json"):
+            cli += ["--spec-json", args["spec_json"]]
+        if args.get("remove_autovtb_presets", True):
+            cli.append("--remove-autovtb-presets")
+        if not args.get("add_clear_hotkey", True):
+            cli.append("--no-clear-hotkey")
+        return _run_script("step4d_expressions_and_compact.py", cli, timeout=60)
 
     raise ValueError(f"Unknown tool: {name}")
 
@@ -833,7 +905,7 @@ def handle_message(msg: dict):
                 "result": {
                     "protocolVersion": proto,
                     "capabilities": {"tools": {"listChanged": False}},
-                    "serverInfo": {"name": "live2d-pipeline", "version": "2.2.0"},
+                    "serverInfo": {"name": "live2d-pipeline", "version": "2.3.0"},
                     "instructions": (
                         "End-to-end 4-mode Live2D Cubism 5 production pipeline MCP server with mode-gated on-demand "
                         "dependency checking (call pipeline_discover_environment(mode=...) AFTER the user picks A/B/C/D "
@@ -843,8 +915,9 @@ def handle_message(msg: dict):
                         "Mode C: see-through + 3x SR pre-processing only, then hand off Auto_Vtb GUI for manual rigging. "
                         "Mode D: Nano Banana high-res generative layer splitting (ZERO local see-through or RealESRGAN "
                         "required by default!) -> matte/ECC align -> direct 3840x3840 HD PSD assembly -> immediate "
-                        "Auto_Vtb import & downstream rigging/export. Hotkey-toggled pose/prop modes (e.g. Gamepad Mode) "
-                        "are strictly optional add-ons applicable to any mode when requested."
+                        "Auto_Vtb import & downstream rigging/export. Optional add-ons (any mode, opt-in): hotkey-toggled "
+                        "pose/prop modes (e.g. Gamepad Mode Alt+G), custom anime expression packs with blink containment "
+                        "(pipeline_inject_custom_expressions), and lossless .psd2live history compaction (pipeline_compact_psd2live)."
                     ),
                 },
             })

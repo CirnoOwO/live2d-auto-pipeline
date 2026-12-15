@@ -6,7 +6,7 @@
   <b>English</b> | <a href="./README.zh-CN.md">简体中文</a> | <a href="./README.ja.md">日本語</a>
 </p>
 
-<p align="center"><strong>Live2D Auto Pipeline v2.2</strong> · Turn a single front-facing illustration into a Live2D Cubism 5 model for VTube Studio using local <code>see-through</code> or zero-local-GPU Nano Banana generative high-resolution layer splitting, with mode-gated on-demand setup.</p>
+<p align="center"><strong>Live2D Auto Pipeline v2.3</strong> · Turn a single front-facing illustration into a Live2D Cubism 5 model for VTube Studio using local <code>see-through</code> or zero-local-GPU Nano Banana high-resolution layer splitting — with mode-gated on-demand setup, custom blink-proof anime expression packs, and lossless <code>.psd2live</code> Anti-OOM compaction.</p>
 
 <p align="center"><a href="#setup">Setup</a> &nbsp; · &nbsp; <a href="#preview">Rig previews</a> &nbsp; · &nbsp; <a href="#tools">MCP tools</a> &nbsp; · &nbsp; <a href="./SKILL.md">Agent skill</a></p>
 
@@ -18,7 +18,10 @@
 - **B · Experimental** adds articulated arms and ten-finger tracking. Allow extra time and tokens for the rig and check the poses manually.
 - **C · Manual** opens the repaired 3840 × 3840 PSD in Auto_Vtb. After exporting your rig, you can still run validation, icon generation and archiving.
 - **D · Nano Banana High-Res Split** bypasses local `see-through` splitting and local GPU super-resolution completely — generating clean high-resolution separated layers directly with Nano Banana (`image-generator`) + lightweight CPU white-matte defringe & ECC alignment, assembling a `3840 × 3840` HD PSD straight into Auto_Vtb for full downstream rigging and 1:1 outline polish. Also supports post-rig hot-swap refinement & sentinel-guarded pruning on existing `.psd2live` projects.
-- **Optional Add-ons (Any Mode A / B / D, opt-in only)**: Hotkey-toggled streaming pose/prop modes (e.g., **Gamepad Mode** `Alt+G` with mandatory `3×` zoomed **5-finger ergonomic grip audit**, enclosed thumb-gap matting, and 3-way sleeve/vest depth split) can be added on top of any rigged model only when explicitly requested.
+- **Optional Add-ons (Any Mode A / B / D, opt-in only)**:
+  - **Custom 9-Expression Anime Pack (`Alt+1..9` / `Alt+0`)**: 4× supersampled custom overlays (Star Eyes, Blush, Gloom Shadow, Tears, Happy Crescent Eyes, Sweatdrop, Angry Vein, Dizzy Spirals, Heart Eyes) with **blink-contained iris squash/fade** (zero poke-out on closed eyes), **5-key blink-proof native eye hiding**, and verified VTube Studio `UnityRawInput.RawKey` hotkeys (`N1..N9` / `N0`, or `Numpad1..9`).
+  - **Hotkey-Toggled Pose/Prop Modes (e.g. Gamepad Mode `Alt+G`)**: Mandatory `3×` zoomed **5-finger ergonomic grip audit**, enclosed thumb-gap matting, and 3-way sleeve/vest depth split.
+  - **Lossless `.psd2live` History Compactor (`pipeline_compact_psd2live`)**: Collapses multi-thousand-snapshot projects down to 1 clean root HEAD node (up to **48× lower uncompressed RAM footprint** — solving `Java heap space` OOM and slow saves).
 
 <details>
 <summary>Layer preparation, rigging and export settings</summary>
@@ -37,8 +40,8 @@
 - **Packaging & Archival (Phases 5–7)**: Clean ASCII rename + JSON/4K atlas validation, `512×512` VTube Studio `icon.png` + `.vtube.json` auto-binding (`vts-webcam` primary + `mph-android` companion backup), zero-`C:`-bloat per-model `project/.auto_vtb_tmp` isolation, and mandatory editable project archival (`<CHAR_DIR>/project/`).
 - **Mode D — Nano Banana High-Res Generative Layer Split → Direct Auto_Vtb Import (`step4c_mode_d_studio_refinement.py`)**:
   - **Zero local `see-through` or `RealESRGAN`/CUDA required!** Generates clean isolated layers on `#FFFFFF` with Nano Banana (`image-generator`) → lightweight CPU white-matte defringe + strict 1-CC + ROI/layer ECC alignment (`pipeline_matte_align_4k`, `use_sr=false` by default) → direct `3840×3840` HD PSD assembly (`pipeline_assemble_hd_psd`) → immediate Auto_Vtb import for Mode A/B/C rigging, 1:1 full-model outline polish, sentinel-guarded live pruning (`pipeline_mode_d_sync_prune`), and IME-safe hardware `Ctrl+G` export (`auto_vtb_export_hw_gui`).
-- **Optional Add-on (Any Mode A / B / D)**: Hotkey-toggled pose/prop modes (`split-pose-overlay` + `pipeline_inject_toggle_mode`, e.g., Gamepad Mode with `Alt+G`) are strictly opt-in and never coupled to a single mode.
-- **Zero-Dependency Companion MCP Server (`live2d-pipeline` v2.2)**: Pure Python stdlib Stdio MCP server exposing **25 workflow tools** (including portable workspace discovery, UIA `project_open`/`project_export`, and Mode D Nano Banana split/assembly/refinement tools).
+- **Optional Add-ons & Maintenance (Any Mode A / B / D)**: Hotkey-toggled pose/prop modes (`pipeline_inject_toggle_mode`, e.g., Gamepad Mode `Alt+G`), 9-expression custom anime packs with blink containment & blink-proof 5-key hiding (`step4d_expressions_and_compact.py` + `pipeline_inject_custom_expressions`), and lossless `.psd2live` history compaction (`pipeline_compact_psd2live`).
+- **Zero-Dependency Companion MCP Server (`live2d-pipeline` v2.3)**: Pure Python stdlib Stdio MCP server exposing **27 workflow tools** (including portable workspace discovery, UIA `project_open`/`project_export`, Mode D Nano Banana tools, custom expression packaging, and Anti-OOM `.psd2live` compaction).
 
 </details>
 
@@ -85,6 +88,14 @@
 ![Four live Auto_Vtb renders of Hoshimi Akino after Mode D Nano Banana 4K layer splitting and 1:1 outline repair: full 3840 HD rig, hat brim/hair/collar details, raised armpit/elbow/cuff continuity, and continuous thigh/skirt outlines](./assets/mode-d-showcase.jpg)
 
 Built with **Mode D** (Nano Banana high-resolution layer splitting + 1:1 outline cleanup) — continuous dark anime outlines across the hat rim, back hair, collar arch, raised sleeves, ruffled cuffs, thighs, and skirt hem.
+
+### Optional Add-on · Custom 9-Expression Anime Pack (`Alt+1..9`) & Blink-Proof Guards
+
+![Nine 4× supersampled custom anime expressions rendered live in Auto_Vtb: Star Eyes, Blush, Gloom Shadow, Tears, Happy Crescent Eyes, Sweatdrop, Angry Vein, Dizzy Spirals, and Heart Eyes](./assets/expressions-addon.jpg)
+
+Replaces generic built-in presets with 9 crisp 4× supersampled overlays bound to main-row **`Alt+1`–`Alt+9`** (+ **`Alt+0`** Clear All, fully stackable with Gamepad Mode `Alt+G`). Iris overlays squash and fade inside closing eyelids, while Happy Crescent and Dizzy eyes zero all 5 native blink keys so original eyes never bleed through:
+
+![Before vs After blink containment and happy-eye fix: closed-eye heart and star poke-out resolved with vertical eyelid squash and zero opacity, and uncanny leaky smile eye replaced by clean crescent v2 with zero native eye bleed-through](./assets/blink-fix-v23.jpg)
 
 ### Optional Add-on · Hotkey-toggled 5-finger Gamepad Mode (`Alt+G`)
 
@@ -174,7 +185,7 @@ All PSD2Live workspaces (`agent-workspaces/`, `tmp/`), VTS auth tokens (`vts_aut
 
 <a id="tools"></a>
 
-## 🛠️ `live2d-pipeline` MCP Tools (25 Tools)
+## 🛠️ `live2d-pipeline` MCP Tools (27 Tools)
 
 | Tool Name | Mode / Phase | Description |
 | :--- | :---: | :--- |
@@ -202,7 +213,9 @@ All PSD2Live workspaces (`agent-workspaces/`, `tmp/`), VTS auth tokens (`vts_aut
 | `pipeline_assemble_hd_psd` | Mode D | Assemble aligned Nano Banana layers directly into a `3840×3840` Auto_Vtb HD PSD (standalone or optional hybrid) + QA preview |
 | `pipeline_mode_d_sync_prune` | Mode D | Manifest-driven live import + pixel-verified sentinel-guarded dead-layer prune + opacity lock + bbox audit |
 | `pipeline_inject_toggle_mode` | Optional Add-on | *(Opt-in, any Mode A/B/D)* Generate & register hotkey-toggled pose expression (e.g. `ParamGamepadMode` + `Alt+G`) in `.model3.json` & `.vtube.json` |
-| `auto_vtb_export_hw_gui` | Mode D / Export | IME-safe Win32 hardware `Ctrl+G` Auto_Vtb export (immune to Chinese IME swallowing `SendKeys`) |
+| `auto_vtb_export_hw_gui` | Mode D / Export | Per-Monitor-V2 DPI-aware `PrintWindow` button-click + Win32 hardware `Ctrl+G` Auto_Vtb export (immune to Chinese IME) |
+| `pipeline_compact_psd2live` | Anti-OOM | Losslessly compact bloated `.psd2live` history archives down to 1 clean root HEAD node (up to `48×` less RAM, SHA-256 manifest verified) |
+| `pipeline_inject_custom_expressions` | Optional Add-on | *(Opt-in, any Mode A/B/D)* Package 9-expression `anime9` (or custom JSON) `.exp3.json` suite, strip old presets, validate `.cdi3.json` & bind VTS `RawKey` hotkeys (`Alt+1..9`/`0`) |
 
 ---
 
@@ -220,11 +233,12 @@ live2d-auto-pipeline/
 ├── references/
 │   ├── layer_qa_checklist.md                  # Phase 3: 3× HD artwork QA & repair checklist
 │   ├── psd2live_rig_playbook.md               # Phase 4: Mode A/B rigging, risk routing & QA playbook
-│   └── mode_d_refinement_playbook.md          # Mode D: Generative 4K layer polish, outline audit & toggle poses
+│   ├── mode_d_refinement_playbook.md          # Mode D: Generative 4K layer polish, outline audit & toggle poses
+│   └── custom_expressions_playbook.md         # v2.3: Custom anime expressions, blink guards & .psd2live Anti-OOM
 ├── resources/
 │   └── .gitkeep                               # RealESRGAN_x4plus_anime_6B.pth (auto-downloaded)
 └── scripts/
-    ├── live2d_pipeline_mcp.py                 # Zero-dependency Stdio MCP server (25 tools)
+    ├── live2d_pipeline_mcp.py                 # Zero-dependency Stdio MCP server (27 tools)
     ├── psd2live_mcp_client.py                 # Streamable HTTP client for Auto_Vtb psd2live MCP
     ├── workspace_discovery.py                 # Portable cross-user environment & PSD2Live root discovery
     ├── step1_seethrough_split.py              # Phase 1: see-through splitting wrapper
@@ -234,6 +248,7 @@ live2d-auto-pipeline/
     ├── step4a_prep_arm_hand_assets.py         # Phase 4A (Mode B): Generalized arm & 3-view hand prep
     ├── step4b_articulated_arms_hands.py       # Phase 4B (Mode B): Risk-driven articulated arm & 10-finger rig
     ├── step4c_mode_d_studio_refinement.py     # Mode D: 4K matte/ECC align, pose split, sentinel prune & toggle inject
+    ├── step4d_expressions_and_compact.py      # v2.3: Lossless .psd2live compactor, blink guards & expression packager
     ├── step5_rename_cubism_model.py           # Phase 5: Cubism 5 renaming & JSON/atlas validator
     ├── step6_generate_vts_icon.py             # Phase 6: VTube Studio icon + .vtube.json generator
     ├── step7_vts_hand_tracking.py             # Phase 7B (Mode B): VTS webcam & Android tracking injector

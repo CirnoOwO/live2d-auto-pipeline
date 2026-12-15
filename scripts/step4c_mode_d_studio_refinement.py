@@ -853,6 +853,7 @@ Add-Type @"
 using System;
 using System.Runtime.InteropServices;
 public class WinExportHW {
+    [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr dpiContext);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
@@ -906,6 +907,7 @@ public class WinExportHW {
     }
 }
 "@
+[void][WinExportHW]::SetThreadDpiAwarenessContext([IntPtr](-4))
 $p = Get-Process | Where-Object { ($_.ProcessName -eq "Auto_Vtb" -or $_.MainWindowTitle -like "*Auto_Vtb*") -and $_.MainWindowHandle -ne 0 } | Select-Object -First 1
 if (-not $p) { throw "Auto_Vtb window not found!" }
 $hwnd = $p.MainWindowHandle
@@ -1027,7 +1029,7 @@ def main():
     p4.add_argument("--param-id", default="ParamGamepadMode")
     p4.add_argument("--slug", default="gamepad")
     p4.add_argument("--display-name", default="Gamepad Mode")
-    p4.add_argument("--trigger-mod", default="LeftAlt")
+    p4.add_argument("--trigger-mod", default="Alt")
     p4.add_argument("--trigger-key", default="G")
     p4.add_argument("--fade-sec", type=float, default=0.18)
     p4.add_argument("--suppress-hand-tracking", action="store_true")

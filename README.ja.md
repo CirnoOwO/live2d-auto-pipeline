@@ -6,7 +6,7 @@
   <a href="./README.md">English</a> | <a href="./README.zh-CN.md">简体中文</a> | <b>日本語</b>
 </p>
 
-<p align="center"><strong>Live2D Auto Pipeline v2.2</strong> · 正面イラスト 1 枚から、選択モードに応じたオンデマンド導入で Live2D Cubism 5 モデルを構築。ローカル <code>see-through</code> またはローカル分割・超解像不要の Nano Banana 高解像度パーツ生成に対応します。</p>
+<p align="center"><strong>Live2D Auto Pipeline v2.3</strong> · 正面イラスト 1 枚から、選択モードに応じたオンデマンド導入で Live2D Cubism 5 モデルを構築。Nano Banana 高解像度分割、瞬き貫通ゼロのカスタムアニメ表情パック（9 種）、<code>.psd2live</code> ロスレス 48× OOM 対策圧縮に対応します。</p>
 
 <p align="center"><a href="#setup">セットアップ</a> &nbsp; · &nbsp; <a href="#preview">動作例</a> &nbsp; · &nbsp; <a href="#tools">MCP ツール</a> &nbsp; · &nbsp; <a href="./SKILL.md">スキル仕様</a></p>
 
@@ -18,7 +18,10 @@
 - **B · ハンドトラッキング（実験版）**　腕と両手の指を動かしたい場合に選びます。処理時間とトークン消費が増えるため、書き出し前に各ポーズを目視で確認してください。
 - **C · 手動リギング**　修正済みの 3840 × 3840 のレイヤー付き PSD を Auto_Vtb で開きます。手動で書き出した後も、検証、アイコン生成、プロジェクトの保存を実行できます。
 - **D · Nano Banana 高解像度パーツ生成直結**　**ローカルの `see-through` や `RealESRGAN`（CUDA）の導入不要！** 最初から Nano Banana（`image-generator`）で高解像度パーツを並列生成し、軽量 CPU 処理（白背景デフリンジ＆ECC 位置合わせ）で `3840 × 3840` HD PSD を直接構築して Auto_Vtb へ読み込み、後続リギングと 1:1 輪郭仕上げまで一貫実行します。既存 `.psd2live` のホットスワップ仕上げにも対応。
-- **任意アドオン（全モード A / B / D で必要時のみ追加）**　ゲームパッド持ちモード（`Alt+G`、必須の **3× 拡大 5 本指グリップ解剖チェック**・親指隙間の閉領域白抜き・袖前後 3 層分割付き）などのホットキー切替ポーズ・小物追加は完全なオプションであり、要望があった場合のみ適用します。
+- **任意アドオン（全モード A / B / D で必要時のみ追加）**：
+  - **カスタムアニメ表情パック 9 種（`Alt+1〜9` / `Alt+0`）**：4× スーパーサンプリング表情オーバーレイ（星目・照れ頬・黒顔影・うるうる涙・三日月笑顔目・大汗・怒りマーク・ぐるぐる目・ハート目）。**瞬き時の縦圧縮＆フェード遮蔽**と**元目の 5 キー完全非表示**、VTube Studio 正規 `UnityRawInput.RawKey`（`N1〜N9` / `N0` または `Numpad1〜9`）自動バインドに対応。
+  - **ホットキー切替ポーズ・小物（例：ゲームパッド持ち `Alt+G`）**：必須の **3× 拡大 5 本指グリップ解剖チェック**・親指隙間の閉領域白抜き・袖前後 3 層分割付き。
+  - **`.psd2live` 履歴ロスレス圧縮（`pipeline_compact_psd2live`）**：長期 MCP 編集で肥大化した数千件の履歴スナップショットを単一ルート HEAD へ無劣化圧縮（展開メモリ最大 **48× 削減**、`Java heap space` OOM や保存フリーズを解消）。
 
 <details>
 <summary>パーツ分け・リギング・書き出しの設定</summary>
@@ -36,8 +39,8 @@
   - **統一 `PalmFlip` 連動手首＆`SIGNAL LOST` ゲート**：前腕を完全分離（手首回転時の前腕変形 `0.0000` MAD）しつつ、VTS の手の甲視点におけるローカル Z 軸符号反転を自動補正（手の甲サムズアップ 👍 の正立と自然な内外傾きを実現、90° 折れを完全防止）。`HandPositionX` で肘を滑らかに外振り制御し、認識ロスト時（`ParamHandL/RFound = 0`）も綺麗な 5 本指パーへ自動復帰。
 - **Mode D Nano Banana 高解像度パーツ生成直結（`step4c_mode_d_studio_refinement.py`）**：
   - **ローカル `see-through`・`RealESRGAN`/CUDA 不要！** Nano Banana（`image-generator`）で白背景の高精細パーツを並列生成 → 軽量 CPU 白背景マット抽出・厳格 1-CC・ROI/参照層 ECC 位置合わせ（`pipeline_matte_align_4k`、デフォルト `use_sr=false`）→ `3840×3840` HD PSD 直接構築（`pipeline_assemble_hd_psd`）→ Auto_Vtb 直接読込・A/B/C リギング・1:1 輪郭仕上げ・ピクセル監視削減（`pipeline_mode_d_sync_prune`）・IME 回避ハードウェア `Ctrl+G` 書き出し（`auto_vtb_export_hw_gui`）を実行します。
-- **任意アドオン（全モード A / B / D 共通）**：ゲームパッド持ち等のホットキー切替ポーズ（`split-pose-overlay` + `pipeline_inject_toggle_mode`）は完全オプションで、明示的な依頼時のみ追加します。
-- **外部依存ゼロの MCP サーバー（`live2d-pipeline` v2.2）**：Python 標準ライブラリのみで **25 個のワークフローツール**（環境自動検出・C ドライブ肥大化防止・UIA `project_open`/`project_export`・Mode D Nano Banana パーツ生成／PSD 構築／仕上げツール含む）を提供。
+- **任意アドオン＆保守（全モード A / B / D 共通）**：ゲームパッド持ち等のホットキー切替ポーズ（`pipeline_inject_toggle_mode`）、瞬き防貫通カスタム表情パック 9 種（`step4d_expressions_and_compact.py` + `pipeline_inject_custom_expressions`）、`.psd2live` ロスレス履歴圧縮（`pipeline_compact_psd2live`）。
+- **外部依存ゼロの MCP サーバー（`live2d-pipeline` v2.3）**：Python 標準ライブラリのみで **27 個のワークフローツール**（環境自動検出・C ドライブ肥大化防止・UIA `project_open`/`project_export`・Mode D・カスタム表情・OOM 対策圧縮含む）を提供。
 
 </details>
 
@@ -84,6 +87,14 @@
 ![Mode D 仕上げ後の星見秋乃 4 枚比較：3840 HD 全身リグ、帽子のつば・後ろ髪・襟の輪郭、挙上時の脇・肘・袖口、太もも・スカート裾の連続輪郭](./assets/mode-d-showcase.jpg)
 
 **Mode D**（Nano Banana 高精細パーツ生成＋全モデル 1:1 輪郭仕上げ）による仕上がり。帽子のつば・後ろ髪・襟・挙上時の脇や肘の袖口・太ももとスカート裾まで途切れのない均一な輪郭線を保っています。
+
+### 任意アドオン · カスタムアニメ表情 9 種（`Alt+1〜9`）＆瞬き貫通対策
+
+![Auto_Vtb ライブレンダリングの 4× 超精細カスタム表情 9 種：星目・照れ・黒顔・涙・三日月笑顔・汗・怒り・ぐるぐる目・ハート目](./assets/expressions-addon.jpg)
+
+汎用プリセットを 9 種の高品質アニメ表情へ置き換え、メイン数字キー **`Alt+1`〜`Alt+9`**（＋**`Alt+0`** 全解除、ゲームパッド `Alt+G` との重ね掛け対応）へ自動バインド。瞳内オーバーレイは瞬きに連動して縦圧縮＆非表示化し、笑顔目・ぐるぐる目では元目の 5 キーを完全ゼロ化して半目漏れを防ぎます：
+
+![瞬き貫通と笑顔目の修正前後比較：閉眼時のハート・星突き抜けを縦圧縮＋透明化で解消、不自然な笑顔目と元目透けを滑らかな三日月 v2＋5 キー完全消去で解消](./assets/blink-fix-v23.jpg)
 
 ### 任意アドオン · ホットキー切替 5 本指ゲームパッドモード（`Alt+G`）
 
@@ -141,7 +152,7 @@ Mode A / B / D いずれのリグにも要望時のみ追加可能。VTube Studi
 
 <a id="tools"></a>
 
-## 🛠️ `live2d-pipeline` MCP ツール一覧（全 25 種）
+## 🛠️ `live2d-pipeline` MCP ツール一覧（全 27 種）
 
 | ツール名 | モード / 段階 | 機能概要 |
 | :--- | :---: | :--- |
@@ -169,7 +180,9 @@ Mode A / B / D いずれのリグにも要望時のみ追加可能。VTube Studi
 | `pipeline_assemble_hd_psd` | Mode D | Nano Banana パーツを `3840×3840` Auto_Vtb HD PSD へ直接組み立て＆検品画像出力 |
 | `pipeline_mode_d_sync_prune` | Mode D | マニフェスト一括差し替え・ピクセル監視ロールバック付き不要レイヤー削減・不透明度ロック・BBox 監査 |
 | `pipeline_inject_toggle_mode` | 任意アドオン | *（A/B/D 共通・要望時のみ）* ホットキー切替ポーズ表情（例：ゲームパッド `Alt+G`）を `.model3.json` / `.vtube.json` へ登録 |
-| `auto_vtb_export_hw_gui` | Mode D / 書き出し | IME 干渉を回避する Win32 ハードウェア `Ctrl+G` Auto_Vtb 書き出し |
+| `auto_vtb_export_hw_gui` | Mode D / 書き出し | Per-Monitor-V2 DPI 対応 `PrintWindow` 書き出しボタン直接クリック＋Win32 ハードウェア `Ctrl+G` フォールバック |
+| `pipeline_compact_psd2live` | OOM 対策 | 肥大化した `.psd2live` 履歴を単一ルート HEAD へ無劣化圧縮（最大 `48×` メモリ削減・SHA-256 検証付き） |
+| `pipeline_inject_custom_expressions` | 任意アドオン | *（A/B/D 共通・要望時のみ）* 9 種 `anime9`（または任意 JSON）表情を書き出し・旧プリセット削除・`.cdi3.json` 検証＆VTS `RawKey`（`Alt+1〜9`/`0`）登録 |
 
 ---
 
@@ -187,11 +200,12 @@ live2d-auto-pipeline/
 ├── references/
 │   ├── layer_qa_checklist.md                  # Phase 3: 3× HD レイヤー検品・修正ガイド
 │   ├── psd2live_rig_playbook.md               # Phase 4: Mode A/B リギング・リスク分岐・QA 手順書
-│   └── mode_d_refinement_playbook.md          # Mode D: 生成 4K 仕上げ・輪郭監査・切替ポーズ手順書
+│   ├── mode_d_refinement_playbook.md          # Mode D: 生成 4K 仕上げ・輪郭監査・切替ポーズ手順書
+│   └── custom_expressions_playbook.md         # v2.3: カスタム表情 9 種・瞬き貫通対策・.psd2live OOM 圧縮手順書
 ├── resources/
 │   └── .gitkeep                               # RealESRGAN_x4plus_anime_6B.pth（自動取得）
 └── scripts/
-    ├── live2d_pipeline_mcp.py                 # 依存ゼロ Stdio MCP サーバー（25 ツール）
+    ├── live2d_pipeline_mcp.py                 # 依存ゼロ Stdio MCP サーバー（27 ツール）
     ├── psd2live_mcp_client.py                 # Auto_Vtb psd2live HTTP クライアント
     ├── workspace_discovery.py                 # 環境・PSD2Live ルート自動検出モジュール
     ├── step1_seethrough_split.py              # Phase 1: see-through 分割ラッパー
@@ -201,6 +215,7 @@ live2d-auto-pipeline/
     ├── step4a_prep_arm_hand_assets.py         # Phase 4A（Mode B）: 汎用腕・3 視点手パーツ生成
     ├── step4b_articulated_arms_hands.py       # Phase 4B（Mode B）: リスク連動多関節腕＆10 本指リギング
     ├── step4c_mode_d_studio_refinement.py     # Mode D: 4K マット位置合わせ・ポーズ分割・監視削減・切替注入
+    ├── step4d_expressions_and_compact.py      # v2.3: .psd2live ロスレス圧縮・瞬き防御バインド・表情パッケージャ
     ├── step5_rename_cubism_model.py           # Phase 5: Cubism 5 リネーム＆整合性チェッカー
     ├── step6_generate_vts_icon.py             # Phase 6: VTube Studio アイコン＆.vtube.json 生成
     ├── step7_vts_hand_tracking.py             # Phase 7B（Mode B）: VTS カメラ/Android ハンド追従注入

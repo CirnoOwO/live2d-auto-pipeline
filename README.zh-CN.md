@@ -6,7 +6,7 @@
   <a href="./README.md">English</a> | <b>简体中文</b> | <a href="./README.ja.md">日本語</a>
 </p>
 
-<p align="center"><strong>Live2D Auto Pipeline v2.2</strong> · 从一张正面立绘出发，支持按需安装本地模块：可选本地 <code>see-through</code> 或零本地拆图/超分的 Nano Banana 高清生成式拆图直导 Auto_Vtb，完成全套绑定与精修并打包至 VTube Studio。</p>
+<p align="center"><strong>Live2D Auto Pipeline v2.3</strong> · 从一张正面立绘出发，按需安装本地模块：支持本地 <code>see-through</code> 或免本地拆图/超分的 Nano Banana 高清拆图直导 Auto_Vtb，内置可选 9 套眨眼零穿模二次元定制表情包与 <code>.psd2live</code> 48× 无损防 OOM 压缩。</p>
 
 <p align="center"><a href="#setup">安装配置</a> &nbsp; · &nbsp; <a href="#preview">动作预览</a> &nbsp; · &nbsp; <a href="#tools">MCP 工具</a> &nbsp; · &nbsp; <a href="./SKILL.md">技能说明</a></p>
 
@@ -18,7 +18,10 @@
 - **B · 实验手追**　需要手臂和十指跟踪时选 B。绑定耗时更长，消耗更多 Token，导出前要逐一检查动作。
 - **C · 手动绑定**　想自己绑模型，选 C。程序会在 Auto_Vtb 中打开修好的 3840 × 3840 分层 PSD。手动导出后仍可运行校验、生成图标和归档工程。
 - **D · Nano Banana 高清生成式拆图直导**　**无需安装本地 `see-through` 拆图与 `RealESRGAN` 超分**！直接启用 Nano Banana（`image-generator`）并行生成高分辨率干净拆图，经轻量 CPU 白底去边与 ECC 对齐直接组装 `3840 × 3840` HD PSD 导入 Auto_Vtb 并衔接后续绑骨与全模型 1:1 轮廓精修；同样支持对已有 `.psd2live` 工程做热替换精修与哨兵瘦身。
-- **可选扩展项（任意模式 A / B / D 按需启用）**　手柄模式等快捷键切换姿态/道具扩展（如 `Alt+G` 握柄模式，内置强制 **3× 放大五指握持解剖复核**、拇指缝封闭白底抠除与袖口三层前后拆叠）为纯可选项，仅在你明确提出需求时附加到任意已完成绑定的模型上。
+- **可选扩展项（任意模式 A / B / D 按需启用）**：
+  - **9 套定制二次元表情包（`Alt+1~9` / `Alt+0`）**：4× 超采样手绘质感贴图（星星眼 / 脸红 / 黑脸 / 含泪 / 月牙笑眼 / 汗滴 / 生气 / 蚊香 / 爱心），内置**闭眼纵向压扁防穿模**、**5 档眨眼全清零防漏原生眼**，并按 VTube Studio 原生 `UnityRawInput.RawKey`（主键盘 `N1..N9`/`N0` 或小键盘 `Numpad1..9`）自动绑定双端热键。
+  - **快捷键切换姿态/道具模式（如手柄模式 `Alt+G`）**：内置强制 **3× 放大五指握持解剖复核**、拇指缝封闭白底抠除与袖口三层前后拆叠。
+  - **`.psd2live` 历史无损防 OOM 压缩（`pipeline_compact_psd2live`）**：把多轮迭代积攒的数千份历史快照无损收敛为单个干净根 HEAD 节点（最高 **48× 内存解压瘦身**，彻底根治 `Java heap space` 崩溃与保存卡死）。
 
 <details>
 <summary>查看拆层、绑定和导出参数</summary>
@@ -37,8 +40,8 @@
 - **标准化打包、防 C 盘膨胀与工程留存（阶段 5–7）**：英文规范重命名 + 4K 贴图集与 `.cdi3`/`.moc3` 62 参数校验、`512×512` `icon.png` + `.vtube.json` 自动绑定（摄像头主配 + MediaPipe Android 备用配置）、`<角色目录>/project/.auto_vtb_tmp/` 临时目录隔离（零 C 盘膨胀）、`<角色目录>/project/` 强制工程归档。
 - **Mode D Nano Banana 高清拆图直导与商业级精修（`step4c_mode_d_studio_refinement.py`）**：
   - **免安装本地 `see-through` 与 `RealESRGAN`/CUDA**！直接启用 Nano Banana（`image-generator`）并行生成纯白底高清分层原件 → 轻量 CPU 白底联通抠图去边 + 严格 1-CC + 主立绘 ROI/参考层 ECC 对齐（`pipeline_matte_align_4k`，默认 `use_sr=false`）→ 直接组装 `3840×3840` HD PSD（`pipeline_assemble_hd_psd`）→ 一步导入 Auto_Vtb 衔接常规/手追/手动绑骨、全模型 1:1 轮廓精修、像素哨兵防漂移热替换瘦身（`pipeline_mode_d_sync_prune`）及硬件 `Ctrl+G` 导出（`auto_vtb_export_hw_gui`）。
-- **可选扩展项（任意模式 A / B / D 通用）**：手柄等快捷键切换姿态/道具扩展（`split-pose-overlay` + `pipeline_inject_toggle_mode`，如 `Alt+G` 切换）严格作为按需可选项，不与任何模式强绑定。
-- **零依赖伴生 MCP 服务器（`live2d-pipeline` v2.2）**：纯 Python 标准库实现，提供 **25 个端到端 MCP 工具**（含跨用户环境自动发现、UIA `project_open`/`project_export` 与 Mode D Nano Banana 拆图/组 PSD/精修工具集）。
+- **可选扩展项与防 OOM 维护（任意模式 A / B / D 通用）**：手柄等快捷键姿态扩展（`pipeline_inject_toggle_mode`）、9 套眨眼防穿模二次元定制表情包（`step4d_expressions_and_compact.py` + `pipeline_inject_custom_expressions`）以及 `.psd2live` 历史无损压缩防 OOM 工具（`pipeline_compact_psd2live`）。
+- **零依赖伴生 MCP 服务器（`live2d-pipeline` v2.3）**：纯 Python 标准库实现，提供 **27 个端到端 MCP 工具**（含跨用户环境自动发现、UIA `project_open`/`project_export`、Mode D 工具集、定制表情注入与 `.psd2live` 无损防 OOM 压缩）。
 
 </details>
 
@@ -85,6 +88,14 @@
 ![星见秋乃在 Mode D 精修后的四联实拍：3840 高清全身绑定、帽檐/后发/衣领细节、抬手腋下/肘部/袖口连贯描边，以及连续平滑的大腿与裙摆轮廓](./assets/mode-d-showcase.jpg)
 
 基于 **Mode D**（Nano Banana 高清分层 + 全模型 1:1 轮廓清理）制作：帽檐、后发发梢、领口弧线、抬手腋下与肘部袖口、大腿与裙摆边缘均保持干净连续的动漫暗色描边，无断线、杂块与穿模。
+
+### 可选扩展 · 9 套定制二次元表情包（`Alt+1~9`）与眨眼防穿模闭环
+
+![Auto_Vtb 实时渲染的 9 套 4× 超采样定制二次元表情九宫格：星星眼、害羞脸红、黑脸阴影、委屈含泪、弯弯月牙笑眼、动漫大汗滴、生气红井字、蚊香眼、爱心眼](./assets/expressions-addon.jpg)
+
+一键替换 Auto_Vtb 旧预设为 9 套高质感二次元叠加表情，自动绑定主键盘 **`Alt+1`~`Alt+9`**（及 **`Alt+0`** 一键清除，可与 `Alt+G` 手柄模式自由叠加）。瞳孔叠层内置随眼睑闭合压扁与渐变隐身曲线，月牙笑眼与蚊香眼全量清零原生眼 5 档眨眼关键帧，彻底杜绝闭眼穿模与半闭漏眼：
+
+![眨眼穿模与笑眼漏眼修复前后对比：闭眼穿出眼皮的爱心与星星修复为随眼睑压扁并全闭归零，旧笑眼弧度怪与眨眼漏原生眼修复为纯圆弧月牙 v2 且 5 档眨眼零漏出](./assets/blink-fix-v23.jpg)
 
 ### 可选扩展 · 快捷键切换五指手柄直播模式（`Alt+G`）
 
@@ -174,7 +185,7 @@ git clone https://github.com/CirnoOwO/live2d-auto-pipeline.git
 
 <a id="tools"></a>
 
-## 🛠️ `live2d-pipeline` MCP 工具清单（共 25 个）
+## 🛠️ `live2d-pipeline` MCP 工具清单（共 27 个）
 
 | 工具名称 | 模式 / 阶段 | 功能说明 |
 | :--- | :---: | :--- |
@@ -202,7 +213,9 @@ git clone https://github.com/CirnoOwO/live2d-auto-pipeline.git
 | `pipeline_assemble_hd_psd` | Mode D | 将 Nano Banana 对齐后的高清图层直接组装为 `3840×3840` Auto_Vtb HD PSD 并输出质检图 |
 | `pipeline_mode_d_sync_prune` | Mode D | 清单驱动热替换图层 + 像素哨兵防漂移安全删废层 + 透明度锁定 + 逐层包围盒审计 |
 | `pipeline_inject_toggle_mode` | 可选扩展 | *（任意模式 A/B/D 按需启用）* 生成并注册快捷键切换姿态表情（如手柄模式 `Alt+G`）至 `.model3.json` 与 `.vtube.json` |
-| `auto_vtb_export_hw_gui` | Mode D / 导出 | Win32 硬件级 `Ctrl+G` 触发 Auto_Vtb 导出（免受中文输入法吞键影响） |
+| `auto_vtb_export_hw_gui` | Mode D / 导出 | Per-Monitor-V2 DPI 感知 `PrintWindow` 紫色导出按钮直击 + Win32 硬件 `Ctrl+G` 兜底（免受中文输入法吞键） |
+| `pipeline_compact_psd2live` | 防 OOM 维护 | 无损压缩膨胀的 `.psd2live` 历史快照为单个干净根 HEAD 节点（最高 `48×` 解压内存瘦身，重算 SHA-256 清单并校验完整性） |
+| `pipeline_inject_custom_expressions` | 可选扩展 | *（任意模式 A/B/D 按需启用）* 打包 `anime9` 9 套（或自定义 JSON）表情 `.exp3.json`、清理旧预设、校验 `.cdi3.json` 并注入 VTS `RawKey` 热键（`Alt+1~9`/`0`） |
 
 ---
 
@@ -220,11 +233,12 @@ live2d-auto-pipeline/
 ├── references/
 │   ├── layer_qa_checklist.md                  # 阶段 3：3× 高清图层质检与修复清单
 │   ├── psd2live_rig_playbook.md               # 阶段 4：Mode A/B 绑骨、风险路由与 QA 手册
-│   └── mode_d_refinement_playbook.md          # Mode D：生成式 4K 精修、全模型轮廓审计与快捷键姿态手册
+│   ├── mode_d_refinement_playbook.md          # Mode D：生成式 4K 精修、全模型轮廓审计与快捷键姿态手册
+│   └── custom_expressions_playbook.md         # v2.3：9 套定制表情、眨眼防穿模规范与 .psd2live 防 OOM 手册
 ├── resources/
 │   └── .gitkeep                               # 放置 RealESRGAN_x4plus_anime_6B.pth（自动下载）
 └── scripts/
-    ├── live2d_pipeline_mcp.py                 # 零依赖 Stdio MCP 服务器（25 个工具）
+    ├── live2d_pipeline_mcp.py                 # 零依赖 Stdio MCP 服务器（27 个工具）
     ├── psd2live_mcp_client.py                 # Auto_Vtb psd2live Streamable HTTP 客户端
     ├── workspace_discovery.py                 # 跨用户环境与 PSD2Live 工程安装根目录自动发现
     ├── step1_seethrough_split.py              # 阶段 1：see-through 拆层封装
@@ -234,6 +248,7 @@ live2d-auto-pipeline/
     ├── step4a_prep_arm_hand_assets.py         # 阶段 4A（Mode B）：通用手臂分段与三视角手掌构建
     ├── step4b_articulated_arms_hands.py       # 阶段 4B（Mode B）：风险驱动全关节手臂与十指绑定
     ├── step4c_mode_d_studio_refinement.py     # Mode D：4K 抠图对齐、姿态拆分、哨兵瘦身与热键模式注入
+    ├── step4d_expressions_and_compact.py      # v2.3：.psd2live 无损防 OOM 压缩、眨眼防穿模绑定与表情热键注入
     ├── step5_rename_cubism_model.py           # 阶段 5：Cubism 5 重命名与完整性校验
     ├── step6_generate_vts_icon.py             # 阶段 6：VTube Studio 图标与 .vtube.json 生成
     ├── step7_vts_hand_tracking.py             # 阶段 7B（Mode B）：VTS 摄像头/手机手追注入

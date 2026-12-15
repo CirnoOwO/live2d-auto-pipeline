@@ -19,11 +19,14 @@ description: >-
   On-Demand Setup Rule: Always confirm the user's chosen Mode (A/B/C/D) FIRST and install ONLY the local
   modules required by that mode (Mode D skips see-through and RealESRGAN completely).
   Optional Add-ons (Any Mode A/B/D, opt-in only): Hotkey-toggled pose/prop modes (e.g. Gamepad Mode with
-  Alt+G). Use whenever the user asks to split, upscale, rig, refine, use Nano Banana for clean layer
-  splitting, fix outlines, add optional toggleable pose modes, calibrate, or package a Live2D VTuber model.
+  Alt+G), custom 4x-supersampled anime expression packs (e.g. 9 expressions on Alt+1..9 / Alt+0 with
+  blink-contained iris overlays and blink-proof 5-key native eye hiding), and lossless .psd2live history
+  compaction (Anti-OOM). Use whenever the user asks to split, upscale, rig, refine, use Nano Banana for
+  clean layer splitting, fix outlines, add custom anime expressions or toggleable pose modes, compact
+  bloated .psd2live archives, calibrate, or package a Live2D VTuber model.
 ---
 
-# Live2D Auto Pipeline v2.2 (4-Mode Architecture · On-Demand Local Setup)
+# Live2D Auto Pipeline v2.3 (4-Mode Architecture · On-Demand Setup · Custom Expressions & Anti-OOM)
 
 This skill orchestrates the complete workflow from a single front-facing anime illustration (or an existing `.psd2live` project) into a verified `3840×3840` (`4096×4096` atlas) **Live2D Cubism 5** model ready for **VTube Studio**, structured into **four explicit execution modes** with **mode-gated on-demand dependency installation**.
 
@@ -32,7 +35,7 @@ This skill orchestrates the complete workflow from a single front-facing anime i
 > 2. **Install ONLY What the Chosen Mode Needs**: Run `live2d-pipeline.pipeline_discover_environment(mode=<A|B|C|D>)` and install **strictly** the missing local modules for that mode:
 >    - **Mode D**: Requires **NO local `see-through`** and **NO local `RealESRGAN` / CUDA PyTorch**! Only lightweight CPU Python (`pillow`, `numpy`, `scipy`, `opencv-python`, `psd-tools`) + `Auto_Vtb` + Nano Banana (`image-generator`).
 >    - **Modes A / B / C**: Require local `see-through` (CUDA venv) + `RealESRGAN_x4plus_anime_6B.pth` + `Auto_Vtb` (+ `Java 21+` only for Mode A headless CLI).
-> 3. **Optional Add-ons Stay Opt-In**: Hotkey-toggled streaming pose/prop add-ons (such as **Gamepad Mode** `Alt+G`) are strictly **optional add-ons** available for **any** mode (A / B / D) only when explicitly requested by the user.
+> 3. **Optional Add-ons Stay Opt-In**: Hotkey-toggled streaming pose/prop add-ons (such as **Gamepad Mode** `Alt+G`) and **Custom Anime Expression Packs** (e.g. 9 custom expressions on `Alt+1..9` / `Alt+0`) are strictly **optional add-ons** available for **any** mode (A / B / D) only when explicitly requested by the user. Use `pipeline_compact_psd2live` proactively whenever a `.psd2live` archive bloats across long MCP sessions (`>500 MB` / `>200` history snapshots).
 > 4. Always inform the user of Mode B's experimental status/higher cost before starting Mode B.
 > **Pre-Processing Principle (Modes A/B/C)**: For `see-through`-based modes, run **3× GPU Super-Resolution immediately after `see-through` splitting** (Phase 2), BEFORE artwork repairs (Phase 3) and BEFORE Auto_Vtb rigging (Phase 4). (Mode D skips `see-through` and local SR completely!)
 > **Unified Install-Root Storage & Zero-`C:` Rule (Mandatory)**:
@@ -77,13 +80,14 @@ Install **only** the local modules required by the user's chosen mode (verified 
 - **Python Runtime**: Standard Python 3.10+ (`pillow`, `numpy`, `scipy`, `opencv-python`, `psd-tools`) is sufficient for **Mode D**; CUDA venv inside `see-through` is required only for **Modes A/B/C**.
 - **RealESRGAN Weights (Modes A/B/C only)**: [RealESRGAN_x4plus_anime_6B.pth](./resources/RealESRGAN_x4plus_anime_6B.pth) (not downloaded or required in Mode D).
 - **Registered MCP Servers (`~/.gemini/config/mcp_config.json`)**:
-  1. **`live2d-pipeline`** ([live2d_pipeline_mcp.py](./scripts/live2d_pipeline_mcp.py), **25 tools**):
-     - Discovery & E:-drive temp guard: `pipeline_discover_environment`, `pipeline_cleanup_auto_vtb_temp`
+  1. **`live2d-pipeline`** ([live2d_pipeline_mcp.py](./scripts/live2d_pipeline_mcp.py), **27 tools**):
+     - Discovery & E:-drive temp / Anti-OOM guard: `pipeline_discover_environment`, `pipeline_cleanup_auto_vtb_temp`, `pipeline_compact_psd2live`
      - Shared pre-process (A/B/C): `pipeline_split_seethrough`, `pipeline_superres_3x`
      - Mode A: `auto_vtb_headless_export`, `pipeline_rig_polish_standard`
      - Mode B: `pipeline_detect_rig_risks`, `pipeline_prep_arm_hand_assets`, `pipeline_rig_articulated_arms`, `pipeline_vts_live_calibrate`, `pipeline_inject_vts_hand_tracking`
      - Mode C / GUI bridge: `auto_vtb_launch`, `project_open`, `project_export`, `auto_vtb_open_psd`, `auto_vtb_save_project_gui`, `auto_vtb_export_gui`
-     - Mode D (Nano Banana High-Res Split & Studio Polish): `pipeline_matte_align_4k`, `pipeline_assemble_hd_psd`, `pipeline_mode_d_sync_prune`, `pipeline_inject_toggle_mode`, `auto_vtb_export_hw_gui`
+     - Mode D (Nano Banana High-Res Split & Studio Polish): `pipeline_matte_align_4k`, `pipeline_assemble_hd_psd`, `pipeline_mode_d_sync_prune`, `auto_vtb_export_hw_gui`
+     - Optional Add-ons (Any Mode A/B/D): `pipeline_inject_toggle_mode`, `pipeline_inject_custom_expressions`
      - Packaging: `pipeline_rename_validate`, `pipeline_generate_vts_icon`, `pipeline_archive_project`
   2. **`psd2live`** (`http://127.0.0.1:23871/mcp`): Auto_Vtb's built-in 43 live rigging tools.
 
@@ -240,11 +244,11 @@ Follow [layer_qa_checklist.md](./references/layer_qa_checklist.md) on `<WORK_DIR
    - *(Iterative Post-Rig Hot-Swap)*: When refining an existing `.psd2live` project later, run **`live2d-pipeline.pipeline_mode_d_sync_prune`** (enforcing dual-zone `semantic_tag` `neckwear`/`handwear`, pixel-verified sentinel-guarded dead-layer pruning with auto-rollback, post-prune explicit opacity/visibility locking, and per-layer rendered bbox audit).
 5. **Phase D5 — Multi-Pose Visual QA, IME-Safe Hardware Export & Packaging (Phases 5–7)**:
    - Visually inspect live renders on `#DCFA9E` lime-green across neutral, head tilts (`±18°`), raised/bent arms, wrist rotations, and skirt sway.
-   - Export via **`live2d-pipeline.auto_vtb_export_hw_gui`** (Win32 hardware `keybd_event(Ctrl+G)`, immune to Windows Chinese IME swallowing UIA `SendKeys`), run **Phases 5–7** (`pipeline_rename_validate` with `Live2DCubismCore.dll` full-parameter canary sweep, `pipeline_generate_vts_icon`, `pipeline_archive_project`), and remind the user to press `Ctrl+S` in Auto_Vtb and fully exit VTube Studio before overwriting `Live2DModels`.
+   - Export via **`live2d-pipeline.auto_vtb_export_hw_gui`** (Per-Monitor-V2 DPI-aware `PrintWindow` purple-button click + Win32 hardware `keybd_event(Ctrl+G)` fallback, immune to Windows Chinese IME swallowing UIA `SendKeys`), run **Phases 5–7** (`pipeline_rename_validate` with `Live2DCubismCore.dll` full-parameter canary sweep, `pipeline_generate_vts_icon`, `pipeline_archive_project`), and remind the user to press `Ctrl+S` in Auto_Vtb and fully exit VTube Studio before overwriting `Live2DModels`.
 
 ---
 
-## Optional Add-on (Opt-In Only, Any Mode A / B / D): Hotkey-Toggled Pose & Prop Modes
+## Optional Add-on 1 (Opt-In Only, Any Mode A / B / D): Hotkey-Toggled Pose & Prop Modes
 
 > **Strictly Optional**: Only execute this add-on when the user explicitly requests a toggleable pose or prop mode (e.g., holding a **game controller / Gamepad Mode**, microphone, mug, or plushie for streaming). Works on top of any rigged Auto_Vtb model (Mode A, B, or D).
 
@@ -260,6 +264,26 @@ Follow [layer_qa_checklist.md](./references/layer_qa_checklist.md) on `<WORK_DIR
    - Depth-split via `step4c_mode_d_studio_refinement.py split-pose-overlay` into `upper-r/l` (behind `topwear` shoulder capes) + `forearms-prop` (100% solid in front of vest, strictly outside cape arches so vest tips never bleed onto hands), and visually inspect the pre-import composite closeup on `#DCFA9E` lime-green before importing.
 3. **Bind Parameter, Mutual-Exclusion Opacity & VTS Hotkey**:
    - Create a dedicated parameter (e.g., `ParamGamepadMode` `0..1`) + gentle breathing/sway warp (`DeformGamepadSway` under `DeformBodyZBreath`), lock mutual-exclusion opacity against normal arms/hands, inspect a **live Auto_Vtb `3×` closeup render** confirming 5 ergonomic fingers on both hands + transparent thumb gaps, and register the `.exp3.json` + global VTS hotkey (e.g., `Alt+G`, with optional `ParamHandR/LFound=0` suppression) via **`live2d-pipeline.pipeline_inject_toggle_mode`**.
+
+---
+
+## Optional Add-on 2 (Opt-In Only, Any Mode A / B / D): Custom Anime Expression Pack & `.psd2live` Anti-OOM Compaction
+
+> Follow [custom_expressions_playbook.md](./references/custom_expressions_playbook.md) and use `scripts/step4d_expressions_and_compact.py` (`pipeline_compact_psd2live` + `pipeline_inject_custom_expressions`).
+
+1. **Lossless `.psd2live` History Compaction (`pipeline_compact_psd2live`)**:
+   - Long iterative MCP sessions accumulate hundreds or thousands of `~8 MB` history snapshots inside `.psd2live` zips, expanding to `15–20+ GB` uncompressed in JVM memory (`Java heap space` OOM / 10+ minute save hangs).
+   - Run `pipeline_compact_psd2live(input_path=...)` to collapse history down to a single clean root HEAD node (recomputing every SHA-256 checksum in `manifest.json` + zip verification) with **100% lossless rig preservation** and up to **48× lower RAM footprint** (`2.07 GB / 20.28 GB raw → 352 MB / 435 MB raw`).
+2. **4× Supersampled Custom Anime Expression Overlays & Safe Import**:
+   - Built-in 9-expression preset (`anime9`): **Star Eyes (`Alt+1`)**, **Blush (`Alt+2`)**, **Gloom Shadow (`Alt+3`)**, **Tears (`Alt+4`)**, **Happy Crescent Eyes (`Alt+5`)**, **Sweatdrop (`Alt+6`)**, **Angry Vein (`Alt+7`)**, **Dizzy Spirals (`Alt+8`)**, **Heart Eyes (`Alt+9`)**, plus **`Alt+0` Clear All (`RemoveAllExpressions`)** — optionally stripping all 7 Auto_Vtb generic presets while preserving custom pose toggles (`Alt+G` Gamepad Mode).
+   - Always import using unused **`semantic_tag="eyewear"`** with explicit **`side="right"` / `side="left"`** (prevents bilateral auto-split on multi-island art and guarantees `0` base-rig mesh ID shifts). Route iris overlays to `DeformEyeGazeR/L`, blink-immune replacements (`happy`, `dizzy`, `tears`) to `DeformEyes`, blush & under-bangs gloom shadow to `DeformFaceContour`, and over-bangs symbols (`sweat`, `angry`) to `DeformHeadContainer`.
+   - Keep **Happy Crescent Eyes** as a clean, smooth upward rainbow arch matching native lash colors (no wavy outer wing hooks or floating crease lines).
+3. **Three Mandatory Blink & Slot-Swap Guardrails (`step4d_expressions_and_compact.py bind-blink-guards`)**:
+   - **Blink Containment on Iris Overlays (Star / Heart / Gloom-Pupil)**: Bind BOTH `rig_transform` vertical squash toward the closed-eyelid pivot (`y≈0.72`) AND a 2D opacity curve `(ParamExp*, ParamEyeL/ROpen)` across `[0.0, 0.175, 0.25, 0.40, 0.65, 1.0]` (`opacity=0.0` at `<=0.175`) so stars and hearts tuck smoothly inside half-blinks and **never poke through closed eyelids**.
+   - **Blink-Proof 5-Key Native Eye Hiding (Happy Crescent / Dizzy)**: Native `ArtMeshEyewhite*` and `ArtMeshIrides*` carry a 5-key `ParamEyeL/ROpen` opacity axis (`[0.0, 0.1, 0.175, 0.25, 1.0]`). Zero **ALL 5 keys** across `(Happy=1, Dizzy=0)`, `(Happy=0, Dizzy=1)`, `(Happy=1, Dizzy=1)` so blinking never leaks native eyes back in at `Open=0.25`!
+   - **Display-ID Slot-Swap Audit**: After soft-deleting and replacing any `ArtMeshEyewear*` layer, audit sibling `ArtMeshEyewear*` channels via `object_get` + live renders to catch any sequential display-ID parameter swap.
+4. **Package & Bind Verified VTube Studio `RawKey` Hotkeys (`pipeline_inject_custom_expressions`)**:
+   - Uses verified VTube Studio `UnityRawInput.RawKey` strings: **`Alt` + `N1..N9` / `N0`** for main-row top digits (default; NOT `Alpha1..9`), or **`Alt` + `Numpad1..Numpad9` / `Numpad0`** via `key_mode="numpad"`, synced to both desktop and Android `.vtube.json`.
 
 ---
 
