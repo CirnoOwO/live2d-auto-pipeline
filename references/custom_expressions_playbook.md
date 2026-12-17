@@ -33,23 +33,32 @@ python scripts/step4d_expressions_and_compact.py compact-psd2live \
 3. For **Happy Crescent Eyes (`^ ^` / `◠ ◠`)**, use a **clean, smooth upward-curving parabolic/circular rainbow arch** matching the character's native dark-brown eyelash tone (plus subtle warm inner core). Avoid wavy S-curve outer wing hooks or dark floating double-eyelid crease lines that look uncanny when animated.
 4. For **Gloom Shadow (`黑脸 / 阴脸`)**, clip a **wide, velvety cool dark violet-slate upper-face shadow** (`RGB≈32,22,52`, `alpha≈0.68`) strictly to the `face` silhouette covering from the top of the forehead all the way down across both brows and eyes to just above the nose bridge (with a smooth `~48 px` cosine-feathered horizontal lower edge fading into the warm cheeks). Avoid noisy vertical black bars over bright bangs — let the bangs pop cleanly in front of the shadowed upper face!
 
-### Safe Layer Import & Deformer Routing
-- **Unused `semantic_tag="eyewear"` + explicit `side="right"` / `side="left"` (and `side="none"` strictly for single-CC full-face overlays like Gloom Shadow)**:
-  - Guarantees **0 base-rig mesh ID shifts** (`ArtMeshEyewear*` is empty in standard rigs).
+### Safe Layer Import, Empty Semantic Tag Map & Deformer Routing
+- **Verified Auto_Vtb Empty Semantic Tag Zero-Shift Map** (`SemanticTag.class`):
+  Use an **empty** semantic tag for each post-rig add-on family to guarantee **0 base-rig mesh ID shifts** regardless of draw order:
+  - `eyewear` — paired iris/cheek overlays (`side="right"`/`"left"`) + unique unsided 1-CC wide upper-face shadow (`side="none"` → `ArtMeshEyewear`)
+  - `face_detail` — eye-socket overlays mounted directly inside `DeformEyeShapeR/L` (`exp-tears-r/l`, `exp-tears-happy-r/l`, `exp-happy-r/l`, `exp-dizzy-r/l`)
+  - `earwear` — art-style-matched replacement ears mounted directly inside `DeformEarOcclusionR/L`
+  - `side_hair` — 3-plane mid-depth side-hair locks placed `below front hair` (above `exp-gloom-shadow`, `face`, `ears`)
+  - `mid_hair`, `ahoge`, `extra` — additional unused head/body add-on slots
   - Passing explicit `side="right"` or `side="left"` (instead of `side="none"`) **prevents Auto_Vtb's bilateral auto-splitter** from breaking multi-component overlays (like Star Eyes with 2 mini sparkles, or Tears with pool + hanging drop) into `:r`/`:l` sublayers!
-  - Using **`semantic_tag="eyewear", side="none"`** on the strictly 1-CC `exp-gloom-shadow` allocates the unique unsided `ArtMeshEyewear` slot so future shadow adjustments or draw-order re-insertions NEVER shift `ArtMeshEyewearR*` / `L*`!
-- **Parent Deformer & Draw-Order Placement (Symmetrical Composite Order!)**:
-  | Expression Category | Example Layers | Parent Deformer | Draw-Order Insertion | Why |
+- **CRITICAL — `DeformEyeShapeR/L` vs `DeformEyes` (And the `object_edit(bind, space="local")` Trap!)**:
+  - Auto_Vtb's native `eyewhite` & `eyelash` live inside **`DeformEyeShapeR` / `DeformEyeShapeL`** (each carries a 9-pose `ParamAngleX × ParamAngleY` 3D eye-socket warp!), whereas their grandparent `DeformEyes` has **NO** `AngleX × AngleY` eye-socket pitch warp. Placing tears, happy crescents, or dizzy spirals on `DeformEyes` causes tears to **drift upward across the eyeball** when looking down (`AngleY=-30`) or drop onto the cheek when looking up (`AngleY=+30`)!
+  - **NEVER** migrate an existing mesh from `DeformEyes` to `DeformEyeShapeR/L` via `object_edit(action="bind", space="local")` — Auto_Vtb preserves the old normalized `(0..1)` UV coordinates inside the much smaller child warp, shrinking and teleporting the mesh! Always **mute** the obsolete mesh (`opacity=0.0` across all keys) and **natively import** the PNG via `layer_add_from_asset(..., semantic_tag="face_detail", parent_deformer_id="DeformEyeShapeR"/"DeformEyeShapeL")`.
+- **Parent Deformer & Draw-Order Placement (Symmetrical Composite & 3D Eye-Socket Lock)**:
+  | Expression / Head Add-on Category | Example Layers | Parent Deformer | Draw-Order Insertion | Why |
   | :--- | :--- | :--- | :--- | :--- |
   | **Iris-inside overlays** | `exp-star-r/l`, `exp-heart-r/l`, `exp-gloom-eye-r/l` | `DeformEyeGazeR` / `DeformEyeGazeL` | `above` `irides-r` / `irides-l` | Tracks eyeball gaze (`ParamEyeBallX/Y`) naturally |
-  | **Blink-immune eye replacements & waterline** | `exp-happy-r/l`, `exp-dizzy-r/l`, `exp-tears-r/l` | `DeformEyes` | `above` `eyelash-r` / `eyelash-l` | Follows 3D head/face tilt WITHOUT squashing when blinking |
+  | **Eye-socket replacements & tears** | `exp-happy-r/l`, `exp-dizzy-r/l`, `exp-tears-r/l`, `exp-tears-happy-r/l` | **`DeformEyeShapeR` / `DeformEyeShapeL`** *(via `face_detail`)* | `above` `eyelash-r` / `eyelash-l` | Inherits native 9-pose 3D eye-socket pitch/yaw warp — **0 px drift** at `AngleY=±30` / `AngleX=±45`! |
   | **Cheek blush** | `exp-blush-r/l` | `DeformFaceContour` | `above` `face` | Stacks cleanly underneath eyes & lower cheek shadow transition |
   | **Wide upper-face gloom shadow** | `exp-gloom-shadow` (`side="none"`, 1-CC) | `DeformFaceContour` | **`below` `front hair`** *(ABOVE ALL R/L eye expressions!)* | Shades BOTH L/R eyes, happy arcs, dizzy spirals & tears 100% symmetrically while bright bangs stay crisp in front! |
   | **Over-bangs anime symbols** | `exp-sweat`, `exp-angry` | `DeformHeadContainer` | `above` `front hair` (below hairpins/hat) | Follows 3D head rotation cleanly on top of bangs |
+  | **Art-style replacement ears** | `ears-r/l-v2` (`earwear`) | `DeformEarOcclusionR` / `DeformEarOcclusionL` | `above` muted `ears-r/l` | Keeps native 3D ear occlusion on yaw turns with 0 base-rig mesh shifts |
+  | **3-plane mid-depth side hair** | `side-hair-r/l` (`side_hair`) | `DeformSideHairR/L3D` → `DeformSideHairR/LPhys` | `below` `front hair` *(above `gloom-shadow`/`face`/`ears`)* | True 3-plane `Front > Side > Back` side-view parallax while bright side locks stay un-darkened under Gloom |
 
 ---
 
-## 3. Four Mandatory Rigging Laws (Blink Containment, Blink-Proof Hiding, Slot-Swap Audit & Composite Mutex)
+## 3. Five Mandatory Rigging Laws (Blink Containment, Blink-Proof Hiding, Slot-Swap Audit, Composite Mutex & Adaptive/Blink-Hug Tears)
 
 ### Law 1 — Blink Containment for Iris-Inside Overlays (Zero Poke-Out When Blinking!)
 Iris overlays placed in `DeformEyeGazeR/L` do NOT inherit `ArtMeshIrides`'s native clipping mask automatically. If left with only a 1D `ParamExp*` opacity axis, stars and hearts will **poke straight out of closed eyelids** whenever the user blinks!
@@ -83,9 +92,43 @@ When users stack multiple expressions simultaneously (e.g., **Gloom + Happy Cres
    - `.exp3.json` level: `star_eye` overwrites `ParamExpHeartEye=0.0` (and vice versa), `happy_eye` overwrites `ParamExpDizzy=0.0` (and vice versa).
    - Rig level (`step4d_expressions_and_compact.py bind-blink-guards` via `hide_when_params` & `yield_mutex_pairs`): `exp-dizzy-r/l` yields to `HappyEye` at `(1,1)->0.0`, and `exp-heart-r/l` yields to `StarEye` at `ParamExpStarEye==1.0` across all blink keys — zero overlap even if both parameters are driven simultaneously!
 
+### Law 5 — Expression-Adaptive Happy Tears & Blink-Hug Waterline Tears
+Straight horizontal open-eye tear pools look detached and floating when stacked with curved `◠ ◠` **Happy Crescent Eyes** (`笑哭`) or when the user blinks (`ParamEyeOpen = 0.0`):
+1. **Curved Happy-Eye Tear Variant (`exp-tears-happy-r/l`)**: Draw a 4× supersampled curved tear arch hugging the exact underside of the `◠` happy-eye curve with a `0 px` gap + seamless liquid-union outer teardrop, import into `DeformEyeShapeR/L` on `semantic_tag="face_detail"`, and cross-switch on `(ParamExpTears, ParamExpHappyEye)` via `bind-blink-guards` (`adaptive_pair_switches`): normal tears show at `(1, 0)`, happy-fitted tears show exclusively at `(1, 1)`.
+2. **Blink-Hug Lift on Normal Tears**: Bind `blink_hug_overlays` (`dy_closed=-0.40, sy_closed=0.88` at `ParamEyeOpen=0.0`) on normal `exp-tears-r/l` so closing eyes smoothly lifts the tear meniscus to hug the closed eyelash seam with zero air gap.
+
 ---
 
-## 4. Packaging, VTube Studio `RawKey` Hotkeys & Mandatory Live QA
+## 4. 3D Head, Ears, Hair, Mid-Depth Side Hair & Airtight Wide-Hat Polish (`polish-head-3d`)
+
+Auto_Vtb's default head rigging often leaves flat 2D side-views, detached back hair, static hairpins, low-res generic ears, or rigid flat wide-brimmed hats. Use `scripts/step4d_expressions_and_compact.py polish-head-3d` (and the zero-shift empty semantic tags above) to upgrade any rigged model cleanly:
+
+```bash
+python scripts/step4d_expressions_and_compact.py polish-head-3d \
+  --back-physics-scale 0.68 \
+  --side-hair-r-layer agent:side-hair-r --side-hair-l-layer agent:side-hair-l \
+  --hat-front-layer headwear#33 --hat-back-layer agent:hat-back-v9 \
+  --hat-seam-y 0.30 --hat-seam-tilt 0.36 --hat-cone-start-u 0.28
+```
+
+1. **Art-Style-Matched 4× Ear Replacement (`earwear`)**:
+   - Sample exact `face` jawline stroke color/width and warm skin tones; paint 4× supersampled `ears_r/l_v2.png` with a `~24 px` cheek-tuck margin so `AngleX = ±45°` turns never expose a gap behind the jaw.
+   - Mute old `ears-r/l` (`opacity=0.0`, never delete) and natively import replacements on empty `semantic_tag="earwear"` under `DeformEarOcclusionR/L` (0 shifts).
+2. **3D Cylindrical Hair & Hairpin Head-Wrap Overhaul**:
+   - Drops scalp-sliding `ParamHeadOX/OY/OZ` axes (collapsing 243-cell 5D bloat) from `DeformHairFrontFollow` & `DeformHairBackFollow`.
+   - Rebuilds exact symmetric 9-pose (`ParamAngleX × ParamAngleY`) cylindrical wrap on `DeformHairFrontFollow` (fixes inverted outer-column cheek rips), `DeformHairBackFollow` (tucks far side smoothly behind turned cheek, wraps near side WITH the skull to eliminate detachment gaps), and `DeformPair_Headwear` (locks hairpins to exact temple-wrap motion), plus tightens `DeformHairBackPhysics` sway (`0.68×`, root-locked).
+3. **3-Plane Mid-Depth Side Hair (`side_hair`)**:
+   - Paint 4× side locks matching the character's hair gradient and import on empty `semantic_tag="side_hair"` directly `below front hair`.
+   - `polish-head-3d` auto-reads each mesh's `localBounds` inside `DeformHeadContainer` and builds `DeformSideHairR/L3D` → `DeformSideHairR/LPhys` (near side sweeps over ear & widens `+18%` for true `Front > Side > Back` parallax; far side cosine-foreshortens; roots locked with gentle tip sway on `ParamHairFront`).
+4. **Airtight Seam-Locked 3D Wide-Brimmed Hat (`0.000 px` Front/Back Brim Gap)**:
+   - Creates `DeformHatFront3D` → `DeformHatFrontPhys` and `DeformHatBack3D` under `DeformHeadContainer` (`warp_create` creates a `6×5` lattice spanning full `[0..1, 0..1]` of `DeformHeadContainer`; always evaluate continuous `(u, v)` functions over any `rows × cols`).
+   - Both front and back warps share an **identical `brim_front_delta(u, ax, ay)`** across a `±0.09` **seam-lock plateau** around `v_seam(u)` (with `cone_mask` preventing wing damping where no cone exists) — guaranteeing `0.000 px` seam opening across all 9 pitch/yaw angles, dramatic brim dip/lift, cone pitch foreshortening, opposite starry/underside dome opening, and brim-locked tip bounce on `ParamHairBack`.
+5. **Silent Background Save Tip**:
+   - Call `psd2live.project_save({"expected_history_head_node_id": head})` to write `.psd2live` silently in the background without stealing OS window focus (unlike GUI `Ctrl+S`). For large histories, verify disk completion via `zipfile.testzip()`.
+
+---
+
+## 5. Packaging, VTube Studio `RawKey` Hotkeys & Mandatory Live QA
 
 Use `pipeline_inject_custom_expressions` (or `step4d_expressions_and_compact.py inject-expressions`) after exporting and renaming:
 - **Verified VTube Studio Key Names (`UnityRawInput.RawKey`)**:
@@ -94,5 +137,5 @@ Use `pipeline_inject_custom_expressions` (or `step4d_expressions_and_compact.py 
   - Numpad digits `0..9`: **`"Numpad0"` .. `"Numpad9"`**
   - Clear all expressions: `Action: "RemoveAllExpressions"` bound to **`Alt + N0`** (`Alt+0`)
 - **Mandatory Live Render Verification Before Export**:
-  - Render ALL 9 expressions + multi-stop blink sweep (`Open = 1.0, 0.50, 0.25, 0.0`) for Star, Heart, Gloom, Happy Crescent, and Dizzy + **12-combo composite matrix** (`Gloom+Happy+Blush`, `Gloom+Dizzy`, `Gloom+Heart`, `Gloom+Star`, `Gloom+Tears`, `Gloom+Happy@Open=0.25`, `Star+Heart` mutex, `Happy+Dizzy` mutex, `Happy+Tears`, 3D tilt, Gamepad stacking).
+  - Render ALL 9 expressions + multi-stop blink sweep (`Open = 1.0, 0.50, 0.25, 0.0`) for Star, Heart, Gloom, Happy Crescent, Dizzy, and Tears + **12-pose 3D pitch/yaw tear-lock check (`AngleX=±45, AngleY=±30`)** + **12-combo composite matrix** (`Gloom+Happy+Blush`, `Gloom+Dizzy`, `Gloom+Heart`, `Gloom+Star`, `Gloom+Tears`, `Gloom+Happy@Open=0.25`, `Star+Heart` mutex, `Happy+Dizzy` mutex, `Happy+Tears` fitted arc, 3D head/hair/hat 9-pose sweep, Gamepad stacking).
   - Run `pipeline_rename_validate` (`Live2DCubismCore.dll` full-parameter canary sweep) on the final deployed model directory.

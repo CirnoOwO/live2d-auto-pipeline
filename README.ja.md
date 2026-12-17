@@ -19,7 +19,7 @@
 - **C · 手動リギング**　修正済みの 3840 × 3840 のレイヤー付き PSD を Auto_Vtb で開きます。手動で書き出した後も、検証、アイコン生成、プロジェクトの保存を実行できます。
 - **D · Nano Banana 高解像度パーツ生成直結**　**ローカルの `see-through` や `RealESRGAN`（CUDA）の導入不要！** 最初から Nano Banana（`image-generator`）で高解像度パーツを並列生成し、軽量 CPU 処理（白背景デフリンジ＆ECC 位置合わせ）で `3840 × 3840` HD PSD を直接構築して Auto_Vtb へ読み込み、後続リギングと 1:1 輪郭仕上げまで一貫実行します。既存 `.psd2live` のホットスワップ仕上げにも対応。
 - **任意アドオン（全モード A / B / D で必要時のみ追加）**：
-  - **カスタムアニメ表情パック 9 種（`Alt+1〜9` / `Alt+0`）**：4× スーパーサンプリング表情オーバーレイ（星目・照れ頬・黒顔影・うるうる涙・三日月笑顔目・大汗・怒りマーク・ぐるぐる目・ハート目）。**瞬き時の縦圧縮＆フェード遮蔽**と**元目の 5 キー完全非表示**、VTube Studio 正規 `UnityRawInput.RawKey`（`N1〜N9` / `N0` または `Numpad1〜9`）自動バインドに対応。
+  - **カスタムアニメ表情パック 9 種（`Alt+1〜9` / `Alt+0`）＆3D 頭部・髪・帽子仕上げ（`polish-head-3d`）**：4× スーパーサンプリング表情オーバーレイ（星目・照れ頬・黒顔影・うるうる涙・三日月笑顔目・大汗・怒りマーク・ぐるぐる目・ハート目）。**瞬き時の縦圧縮＆フェード遮蔽**・**元目の 5 キー完全非表示**・**`DeformEyeShapeR/L` 3D 眼窩涙ロック＆笑顔密着涙膜**・**原画準拠 4× 耳再描画**・**3D 円柱ラップ髪／ヘアピン＋中景立体サイドヘア**・**前後 0 px シームロック 3D ワイドハット**および VTS 正規 `UnityRawInput.RawKey` 自動バインドに対応。
   - **ホットキー切替ポーズ・小物（例：ゲームパッド持ち `Alt+G`）**：必須の **3× 拡大 5 本指グリップ解剖チェック**・親指隙間の閉領域白抜き・袖前後 3 層分割付き。
   - **`Java heap space` OOM 二重防御（自動 `-Xmx` 確保＋`pipeline_compact_psd2live`）**：Auto_Vtb 起動時にホスト RAM に応じて `Auto_Vtb.cfg` の `-Xmx` 下限（`8g`/`10g`/`12g`、既存の上位設定は維持）を自動確保し、さらに数千件の履歴スナップショットを単一ルート HEAD へ無劣化圧縮（展開メモリ最大 **48× 削減**）。
 
@@ -97,6 +97,14 @@
 ![瞬き貫通と笑顔目の修正前後比較：閉眼時のハート・星突き抜けを縦圧縮＋透明化で解消、不自然な笑顔目と元目透けを滑らかな三日月 v2＋5 キー完全消去で解消](./assets/blink-fix-v23.jpg)
 
 ![複合表情の修正前後比較：陰り顔＋笑顔目の黒楕円ゴースト、陰り顔＋ぐるぐる目の左右非対称影、星＆ハート・笑顔＆ぐるぐる目の重複を対称配置と 4D 隠蔽・二重排他で完全解消](./assets/composite-fix-v23.jpg)
+
+### 3D 眼窩ロック・原画準拠耳・中景立体サイドヘア＆シームロック 3D 帽子（`polish-head-3d`）
+
+![涙密着・3D 眼窩ロック・原画準拠耳の修正前後比較：三日月笑顔に密着する 4× 曲面涙膜、DeformEyeShapeR/L 移行による上下首振り時の涙ズレ解消、原画線画に合わせた暖色桃肌 4× 耳リメイク](./assets/tears-ears-v23.jpg)
+
+![3D 円柱ラップ髪・中景サイドヘア・シームロック 3D 魔女帽の修正前後比較：横向き時の平面浮きと静止ヘアピンを解消し、前・中・後の 3 層視差サイドヘアと前後隙間 0 px の 3D つば広帽を構築](./assets/head-3d-wrap-v23.jpg)
+
+眼窩系オーバーレイを空タグ `face_detail` で `DeformEyeShapeR/L` へ直接配置して上下左右の首振り時でも涙ズレ 0 px を実現し、笑顔密着涙膜と閉眼追従を追加。さらに `earwear` スロットでの原画準拠 4× 耳差し替えと、`step4d_expressions_and_compact.py polish-head-3d` による 3D 円柱ラップ髪・中景サイドヘア・前後 `0.000 px` シームロック 3D ワイドハット仕上げまで汎用化しました。
 
 ### 任意アドオン · ホットキー切替 5 本指ゲームパッドモード（`Alt+G`）
 
@@ -217,7 +225,7 @@ live2d-auto-pipeline/
     ├── step4a_prep_arm_hand_assets.py         # Phase 4A（Mode B）: 汎用腕・3 視点手パーツ生成
     ├── step4b_articulated_arms_hands.py       # Phase 4B（Mode B）: リスク連動多関節腕＆10 本指リギング
     ├── step4c_mode_d_studio_refinement.py     # Mode D: 4K マット位置合わせ・ポーズ分割・監視削減・切替注入
-    ├── step4d_expressions_and_compact.py      # v2.3: .psd2live ロスレス圧縮・瞬き防御バインド・表情パッケージャ
+    ├── step4d_expressions_and_compact.py      # v2.3: .psd2live 圧縮・瞬き/涙防御・3D 頭部/髪/帽子仕上げ＆表情パッケージャ
     ├── step5_rename_cubism_model.py           # Phase 5: Cubism 5 リネーム＆整合性チェッカー
     ├── step6_generate_vts_icon.py             # Phase 6: VTube Studio アイコン＆.vtube.json 生成
     ├── step7_vts_hand_tracking.py             # Phase 7B（Mode B）: VTS カメラ/Android ハンド追従注入

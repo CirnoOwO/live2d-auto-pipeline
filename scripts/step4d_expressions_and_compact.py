@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""v2.3 Extensions — Lossless .psd2live History Compactor & Custom Anime Expression Engine.
+"""v2.3 Extensions — Lossless .psd2live History Compactor, Custom Anime Expression Engine & 3D Head Polish.
 
 Reusable CLI & library for:
   1. `compact-psd2live`:
@@ -18,21 +18,35 @@ Reusable CLI & library for:
        Studio `UnityRawInput.RawKey` names (`Alt` + `N1..N9` / `N0` for main-row digits,
        or `Alt` + `Numpad1..Numpad9` / `Numpad0` for numpad).
   3. `bind-blink-guards`:
-       Applies the two mandatory expression rigging laws directly against a live Auto_Vtb
+       Applies the mandatory expression rigging laws directly against a live Auto_Vtb
        `psd2live` MCP session:
          - Blink-Proof Native Eye Hiding: zeros ALL existing `ParamEyeL/ROpen` keys
            (e.g. [0.0, 0.1, 0.175, 0.25, 1.0]) on native `eyewhite` & `irides` meshes
            whenever eye-replacement expressions (e.g. Happy Crescent / Dizzy) are active.
          - Blink-Contained Eye-Inside Overlays: binds vertical `rig_transform` eyelid
-           squash + 2D `(ParamExp*, ParamEyeL/ROpen)` opacity fade on iris overlays
-           (Star / Heart / Gloom-pupil) so overlays tuck cleanly inside closing eyelids
-           and vanish completely at `EyeOpen == 0.0`.
+           squash + 2D/4D opacity fade on iris overlays (Star / Heart / Gloom-pupil)
+           so overlays tuck cleanly inside closing eyelids and vanish at `EyeOpen == 0.0`.
+         - Blink-Hug Waterline Tears & Expression-Adaptive Tear Cross-Switch: lifts
+           normal tears gently up to hug closed eyelids during blinks and cross-switches
+           between open-eye tears and curved happy-eye tears on `(ParamExpTears, ParamExpHappyEye)`.
+  4. `polish-head-3d`:
+       Generalized 3D head/hair/hat polish against a live Auto_Vtb `psd2live` MCP session:
+         - Drops scalp-drifting `ParamHeadOX/OY/OZ` axes from `DeformHairFrontFollow` &
+           `DeformHairBackFollow` and rebuilds exact symmetric 9-pose (`ParamAngleX × ParamAngleY`)
+           3D cylindrical head-wrap on front hair, back hair, and `DeformPair_Headwear` hairpins,
+           plus root-locked `DeformHairBackPhysics` sway tightening.
+         - Optional 3-plane mid-depth side-hair rigging (`DeformSideHairR/L3D` + `Phys`)
+           auto-fitted to each mesh's normalized `DeformHeadContainer` bounds.
+         - Optional airtight seam-locked 3D wide-brimmed hat rigging (`DeformHatFront3D` +
+           `DeformHatFrontPhys` + `DeformHatBack3D`) sharing an identical `brim_front_delta`
+           across a `±0.09` seam-lock plateau for `0.000 px` front/back rim separation.
 """
 
 import argparse
 import copy
 import hashlib
 import json
+import math
 import os
 import os.path as osp
 import shutil
@@ -739,6 +753,53 @@ def bind_blink_guards_live(manifest_path: str) -> dict:
         )
         mutex_done.append({"layer_id": lid, "mesh_id": mid, "yield_to": item["yield_to"]})
 
+    # Optional: Blink-hug waterline tears (lifts normal tears onto closed lash seam on blink)
+    blink_hug_done = []
+    for item in cfg.get("blink_hug_overlays", []):
+        lid = item["layer_id"]
+        open_param = item["open_param"]
+        mid = lid_to_mid[lid]
+        dy_closed = float(item.get("dy_closed", -0.40))
+        sy_closed = float(item.get("sy_closed", 0.88))
+        dy_mid = float(item.get("dy_mid", dy_closed * 0.40))
+        sy_mid = float(item.get("sy_mid", 1.0 - (1.0 - sy_closed) * 0.42))
+        for ov, sy, dy in [(1.0, 1.0, 0.0), (0.45, sy_mid, dy_mid), (0.0, sy_closed, dy_closed)]:
+            ops = [{"type": "scale", "factors": [1.0, sy], "pivot": [0.5, 0.5]}]
+            if dy != 0.0:
+                ops.append({"type": "translate", "delta": [0.0, dy]})
+            res = mcp.call("rig_transform", {
+                "target": {"kind": "mesh", "id": mid},
+                "coordinate": {open_param: ov},
+                "operations": ops,
+                "expected_history_head_node_id": head,
+            })
+            head = mcp.next_head(res)
+        blink_hug_done.append({"layer_id": lid, "mesh_id": mid, "open_param": open_param})
+
+    # Optional: Expression-adaptive pair cross-switches (e.g., normal tears vs happy-fitted tears)
+    adaptive_done = []
+    for item in cfg.get("adaptive_pair_switches", []):
+        p_main = item["main_param"]
+        p_alt = item["alt_param"]
+        mid_norm = lid_to_mid[item["normal_layer_id"]]
+        mid_alt = lid_to_mid[item["alt_layer_id"]]
+        for v_main, v_alt in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)]:
+            op_norm = 1.0 if (v_main > 0.5 and v_alt < 0.5) else 0.0
+            op_alt = 1.0 if (v_main > 0.5 and v_alt > 0.5) else 0.0
+            head = safe_keyform_set(
+                mcp, head, {"kind": "mesh", "id": mid_norm},
+                {p_main: v_main, p_alt: v_alt}, channels={"opacity": op_norm},
+            )
+            head = safe_keyform_set(
+                mcp, head, {"kind": "mesh", "id": mid_alt},
+                {p_main: v_main, p_alt: v_alt}, channels={"opacity": op_alt},
+            )
+        adaptive_done.append({
+            "normal_layer_id": item["normal_layer_id"],
+            "alt_layer_id": item["alt_layer_id"],
+            "axes": [p_main, p_alt],
+        })
+
     cp = mcp.call("history_checkpoint", {
         "summary": cfg.get("checkpoint_summary", "v2.3 blink guards & composite mutex bound"),
         "expected_history_head_node_id": head,
@@ -750,7 +811,460 @@ def bind_blink_guards_live(manifest_path: str) -> dict:
         "hidden_native_eyes": hidden_done,
         "blink_contained_overlays": contained_done,
         "yield_mutex_pairs": mutex_done,
+        "blink_hug_overlays": blink_hug_done,
+        "adaptive_pair_switches": adaptive_done,
     }
+
+
+# ---------------------------------------------------------------------------
+# 4. Generalized 3D Head / Hair / Side-Hair / Airtight Wide-Hat Polish (v2.3)
+# ---------------------------------------------------------------------------
+
+def _clamp01(x: float) -> float:
+    return max(0.0, min(1.0, float(x)))
+
+
+def _bilerp_table(table: list[list[float]], s: float, t: float) -> float:
+    """Bilinearly sample a 2D displacement table at normalized (s=col_frac, t=row_frac) in [0..1]."""
+    R = len(table)
+    C = len(table[0])
+    rf = _clamp01(t) * (R - 1)
+    cf = _clamp01(s) * (C - 1)
+    r0 = min(R - 1, int(math.floor(rf)))
+    c0 = min(C - 1, int(math.floor(cf)))
+    r1 = min(R - 1, r0 + 1)
+    c1 = min(C - 1, c0 + 1)
+    dr = rf - r0
+    dc = cf - c0
+    v00 = table[r0][c0]
+    v01 = table[r0][c1]
+    v10 = table[r1][c0]
+    v11 = table[r1][c1]
+    return (
+        v00 * (1.0 - dr) * (1.0 - dc)
+        + v01 * (1.0 - dr) * dc
+        + v10 * dr * (1.0 - dc)
+        + v11 * dr * dc
+    )
+
+
+# Symmetric 3D cylindrical head-wrap templates at AngleX=-45 / AngleY=±30 (normalized warp space)
+_FRONT_DX_LEFT = [
+    [+0.0000, -0.0235, -0.0225, -0.0115],
+    [+0.0015, -0.0255, -0.0245, -0.0135],
+    [+0.0025, -0.0265, -0.0255, -0.0145],
+    [+0.0035, -0.0245, -0.0245, -0.0155],
+    [+0.0040, -0.0220, -0.0230, -0.0155],
+]
+_FRONT_DY_LEFT = [
+    [-0.0015, +0.0000, +0.0005, +0.0015],
+    [-0.0015, +0.0000, +0.0005, +0.0015],
+    [-0.0020, +0.0000, +0.0005, +0.0020],
+    [-0.0015, +0.0000, +0.0005, +0.0015],
+    [-0.0010, +0.0000, +0.0000, +0.0010],
+]
+_FRONT_DY_DOWN = [
+    [+0.0105, +0.0165, +0.0165, +0.0105],
+    [+0.0115, +0.0185, +0.0185, +0.0115],
+    [+0.0115, +0.0190, +0.0190, +0.0115],
+    [+0.0105, +0.0170, +0.0170, +0.0105],
+    [+0.0090, +0.0145, +0.0145, +0.0090],
+]
+_FRONT_DY_UP = [
+    [-0.0130, -0.0225, -0.0225, -0.0130],
+    [-0.0135, -0.0235, -0.0235, -0.0135],
+    [-0.0125, -0.0215, -0.0215, -0.0125],
+    [-0.0110, -0.0185, -0.0185, -0.0110],
+    [-0.0090, -0.0155, -0.0155, -0.0090],
+]
+
+_BACK_DX_LEFT = [
+    [+0.0240, +0.0050, -0.0080, -0.0170],
+    [+0.0330, +0.0080, -0.0080, -0.0185],
+    [+0.0400, +0.0100, -0.0075, -0.0175],
+    [+0.0400, +0.0110, -0.0055, -0.0145],
+    [+0.0350, +0.0110, -0.0035, -0.0115],
+]
+_BACK_DY_LEFT = [
+    [-0.0020, -0.0005, +0.0005, +0.0020],
+    [-0.0020, -0.0005, +0.0005, +0.0020],
+    [-0.0015, +0.0000, +0.0005, +0.0015],
+    [-0.0010, +0.0000, +0.0000, +0.0010],
+    [+0.0000, +0.0000, +0.0000, +0.0000],
+]
+_BACK_DY_DOWN = [
+    [-0.0055, -0.0070, -0.0070, -0.0055],
+    [-0.0045, -0.0060, -0.0060, -0.0045],
+    [-0.0035, -0.0050, -0.0050, -0.0035],
+    [-0.0025, -0.0035, -0.0035, -0.0025],
+    [-0.0015, -0.0025, -0.0025, -0.0015],
+]
+_BACK_DY_UP = [
+    [+0.0055, +0.0075, +0.0075, +0.0055],
+    [+0.0050, +0.0065, +0.0065, +0.0050],
+    [+0.0040, +0.0055, +0.0055, +0.0040],
+    [+0.0030, +0.0040, +0.0040, +0.0030],
+    [+0.0020, +0.0030, +0.0030, +0.0020],
+]
+
+_HAIRPIN_DX_LEFT = [
+    [+0.0040, -0.0170, -0.0235, -0.0150],
+    [+0.0045, -0.0175, -0.0240, -0.0155],
+    [+0.0050, -0.0175, -0.0240, -0.0155],
+    [+0.0055, -0.0170, -0.0235, -0.0155],
+]
+_HAIRPIN_DY_LEFT = [
+    [-0.0020, -0.0005, +0.0005, +0.0020],
+    [-0.0020, -0.0005, +0.0005, +0.0020],
+    [-0.0020, -0.0005, +0.0005, +0.0020],
+    [-0.0015, -0.0005, +0.0005, +0.0015],
+]
+_HAIRPIN_DY_DOWN = [[+0.0140, +0.0165, +0.0165, +0.0140]] * 4
+_HAIRPIN_DY_UP = [[-0.0180, -0.0215, -0.0215, -0.0180]] * 4
+
+
+def _safe_warp_keyform(mcp, head: str, wid: str, coord: dict, pts: list[float]) -> str:
+    try:
+        res = mcp.call("keyform_set", {
+            "target": {"kind": "warp", "id": wid},
+            "coordinate": coord,
+            "geometry": {"control_points": pts},
+            "expected_history_head_node_id": head,
+        })
+        return mcp.next_head(res)
+    except RuntimeError as exc:
+        if "did not change" in str(exc):
+            return head
+        raise
+
+
+def _get_warp_neutral(mcp, wid: str) -> tuple[int, int, list[str], list[float]]:
+    d = mcp.call("object_get", {"target": {"kind": "warp", "id": wid}})
+    g = d["geometry"]
+    rows = int(d["topologyInfo"]["rows"]) + 1
+    cols = int(d["topologyInfo"]["columns"]) + 1
+    axes = [a["parameterId"] for a in g.get("axes", [])]
+    base = next(c["controlPoints"] for c in g["cells"] if all(v == 0.0 for v in c["coordinate"].values()))
+    return rows, cols, axes, base
+
+
+def _ensure_warp(mcp, head: str, wid: str, name: str, parent_id: str, mesh_ids: list[str], rows: int, cols: int) -> str:
+    try:
+        mcp.call("object_get", {"target": {"kind": "warp", "id": wid}})
+        return head
+    except Exception:
+        pass
+    res = mcp.call("warp_create", {
+        "id": wid,
+        "name": name,
+        "expected_history_head_node_id": head,
+        "parent_id": parent_id,
+        "mesh_ids": mesh_ids,
+        "rows": rows,
+        "columns": cols,
+    })
+    return mcp.next_head(res)
+
+
+def _apply_symmetric_9pose_table(
+    mcp,
+    head: str,
+    wid: str,
+    dx_left: list[list[float]],
+    dy_left: list[list[float]],
+    dy_down: list[list[float]],
+    dy_up: list[list[float]],
+    scale: float = 1.0,
+) -> str:
+    rows, cols, _, base = _get_warp_neutral(mcp, wid)
+    for ax in (-45.0, 0.0, 45.0):
+        for ay in (-30.0, 0.0, 30.0):
+            pts = list(base)
+            for r in range(rows):
+                tf = r / max(1, rows - 1)
+                for c in range(cols):
+                    sf = c / max(1, cols - 1)
+                    idx = 2 * (r * cols + c)
+                    dx = 0.0
+                    dy = 0.0
+                    if ax == -45.0:
+                        dx += _bilerp_table(dx_left, sf, tf) * scale
+                        dy += _bilerp_table(dy_left, sf, tf) * scale
+                    elif ax == 45.0:
+                        dx += -_bilerp_table(dx_left, 1.0 - sf, tf) * scale
+                        dy += _bilerp_table(dy_left, 1.0 - sf, tf) * scale
+                    if ay == -30.0:
+                        dy += _bilerp_table(dy_down, sf, tf) * scale
+                    elif ay == 30.0:
+                        dy += _bilerp_table(dy_up, sf, tf) * scale
+                    pts[idx] = base[idx] + dx
+                    pts[idx + 1] = base[idx + 1] + dy
+            head = _safe_warp_keyform(mcp, head, wid, {"ParamAngleX": ax, "ParamAngleY": ay}, pts)
+    return head
+
+
+def polish_head_3d_live(
+    fix_hair_wrap: bool = True,
+    back_physics_scale: float = 0.68,
+    side_hair_r_layer: str = "",
+    side_hair_l_layer: str = "",
+    hat_front_layer: str = "",
+    hat_back_layer: str = "",
+    hat_seam_y: float = 0.30,
+    hat_seam_tilt: float = 0.36,
+    hat_cone_start_u: float = 0.28,
+    hat_tip_physics: bool = True,
+    checkpoint_summary: str = "v2.3 generalized 3D head/hair/hat polish",
+) -> dict:
+    """Apply reusable 3D cylindrical hair/hairpin wrap, 3-plane side hair & airtight seam-locked 3D hat."""
+    from step4b_articulated_arms_hands import Psd2LiveMCP
+
+    mcp = Psd2LiveMCP(timeout=90)
+    head = mcp.call("project_get_state", {})["historyHeadNodeId"]
+
+    # Build layer_id -> mesh_id map + existing warp set
+    lid_to_mid = {}
+    existing_warps = set()
+    offset = 0
+    while True:
+        r = mcp.call("rig_list_objects", {"limit": 200, "offset": offset})
+        for o in r.get("objects", []):
+            if o.get("kind") == "mesh":
+                lid_to_mid[o.get("layerId", "")] = o["id"]
+            elif o.get("kind") == "warp":
+                existing_warps.add(o["id"])
+        nxt = r.get("nextOffset")
+        if nxt is None:
+            break
+        offset = nxt
+
+    summary = {"dropped_axes": [], "updated_warps": [], "side_hair_warps": [], "hat_warps": []}
+
+    # 1. 3D Cylindrical Hair & Hairpin Head-Wrap Overhaul
+    if fix_hair_wrap:
+        for wid in ("DeformHairFrontFollow", "DeformHairBackFollow"):
+            if wid not in existing_warps:
+                continue
+            _, _, axes, _ = _get_warp_neutral(mcp, wid)
+            for drop_pid in ("ParamHeadOX", "ParamHeadOY", "ParamHeadOZ"):
+                if drop_pid in axes:
+                    res = mcp.call("keyform_delete", {
+                        "target": {"kind": "warp", "id": wid},
+                        "parameter_id": drop_pid,
+                        "expected_history_head_node_id": head,
+                    })
+                    head = mcp.next_head(res)
+                    summary["dropped_axes"].append(f"{wid}:{drop_pid}")
+
+        if "DeformHairFrontFollow" in existing_warps:
+            head = _apply_symmetric_9pose_table(
+                mcp, head, "DeformHairFrontFollow",
+                _FRONT_DX_LEFT, _FRONT_DY_LEFT, _FRONT_DY_DOWN, _FRONT_DY_UP,
+            )
+            summary["updated_warps"].append("DeformHairFrontFollow")
+
+        if "DeformHairBackFollow" in existing_warps:
+            head = _apply_symmetric_9pose_table(
+                mcp, head, "DeformHairBackFollow",
+                _BACK_DX_LEFT, _BACK_DY_LEFT, _BACK_DY_DOWN, _BACK_DY_UP,
+            )
+            summary["updated_warps"].append("DeformHairBackFollow")
+
+        if "DeformPair_Headwear" in existing_warps:
+            head = _apply_symmetric_9pose_table(
+                mcp, head, "DeformPair_Headwear",
+                _HAIRPIN_DX_LEFT, _HAIRPIN_DY_LEFT, _HAIRPIN_DY_DOWN, _HAIRPIN_DY_UP,
+            )
+            summary["updated_warps"].append("DeformPair_Headwear")
+
+        if "DeformHairBackPhysics" in existing_warps and 0.0 < back_physics_scale < 1.0:
+            d_pb = mcp.call("object_get", {"target": {"kind": "warp", "id": "DeformHairBackPhysics"}})["geometry"]
+            by_c = {c["coordinate"].get("ParamHairBack", 0.0): c["controlPoints"] for c in d_pb["cells"]}
+            if 0.0 in by_c:
+                base_pb = by_c[0.0]
+                for pv in (-1.0, 1.0):
+                    if pv in by_c:
+                        orig = by_c[pv]
+                        scaled = [base_pb[i] + back_physics_scale * (orig[i] - base_pb[i]) for i in range(len(base_pb))]
+                        head = _safe_warp_keyform(mcp, head, "DeformHairBackPhysics", {"ParamHairBack": pv}, scaled)
+                summary["updated_warps"].append(f"DeformHairBackPhysics({back_physics_scale:.2f}x)")
+
+    # 2. Optional 3-Plane Mid-Depth Side Hair (auto-fitted to each mesh's normalized bounds!)
+    for lid, is_left, w3d, wphys in [
+        (side_hair_r_layer, False, "DeformSideHairR3D", "DeformSideHairRPhys"),
+        (side_hair_l_layer, True, "DeformSideHairL3D", "DeformSideHairLPhys"),
+    ]:
+        if not lid:
+            continue
+        mid = lid_to_mid.get(lid) or lid
+        info = mcp.call("object_get", {"target": {"kind": "mesh", "id": mid}})
+        lb = info.get("localBounds") or {}
+        u_min = float(lb.get("minX", 0.66 if is_left else 0.23))
+        u_max = float(lb.get("maxX", 0.77 if is_left else 0.34))
+        v_min = float(lb.get("minY", 0.30))
+        v_max = float(lb.get("maxY", 0.86))
+        u_in, u_out = (u_min, u_max) if is_left else (u_max, u_min)
+        v_span = max(0.15, v_max - v_min)
+        sgn = 1.0 if is_left else -1.0
+
+        head = _ensure_warp(mcp, head, w3d, w3d, "DeformHeadContainer", [mid], 4, 3)
+        head = _ensure_warp(mcp, head, wphys, wphys, w3d, [mid], 4, 2)
+
+        rows, cols, _, base = _get_warp_neutral(mcp, w3d)
+        for ax in (-45.0, 0.0, 45.0):
+            for ay in (-30.0, 0.0, 30.0):
+                pts = list(base)
+                is_near = (ax == -45.0 and is_left) or (ax == 45.0 and not is_left)
+                is_far = (ax == -45.0 and not is_left) or (ax == 45.0 and is_left)
+                for r in range(rows):
+                    for c in range(cols):
+                        idx = 2 * (r * cols + c)
+                        u, v = base[idx], base[idx + 1]
+                        s = _clamp01((u - u_in) / (u_out - u_in)) if abs(u_out - u_in) > 1e-4 else 0.5
+                        t = _clamp01((v - v_min) / v_span)
+                        belly = 0.80 + 0.20 * (1.0 - (2.0 * t - 1.0) ** 2)
+                        dx = 0.0
+                        dy = 0.0
+                        if is_near:
+                            dx += sgn * (-0.0235 * (1.0 - s) - 0.0050 * s) * belly
+                            dy += +0.0018
+                        elif is_far:
+                            dx += sgn * (-0.0020 * (1.0 - s) - 0.0285 * s) * belly
+                            dy += -0.0018
+                        if ay == -30.0:
+                            dy += 0.0098 - 0.0022 * t
+                        elif ay == 30.0:
+                            dy += -0.0108 + 0.0028 * t
+                        pts[idx] = u + dx
+                        pts[idx + 1] = v + dy
+                head = _safe_warp_keyform(mcp, head, w3d, {"ParamAngleX": ax, "ParamAngleY": ay}, pts)
+
+        rows, cols, _, base = _get_warp_neutral(mcp, wphys)
+        for pv in (-1.0, 1.0):
+            pts = list(base)
+            for r in range(rows):
+                for c in range(cols):
+                    idx = 2 * (r * cols + c)
+                    u, v = base[idx], base[idx + 1]
+                    t = _clamp01((v - (v_min + 0.14 * v_span)) / max(0.12, 0.86 * v_span))
+                    w = t ** 1.75
+                    pts[idx] = u + pv * 0.017 * w
+                    pts[idx + 1] = v - 0.003 * abs(pv) * w
+            head = _safe_warp_keyform(mcp, head, wphys, {"ParamHairFront": pv}, pts)
+        summary["side_hair_warps"].extend([w3d, wphys])
+
+    # 3. Optional Airtight Seam-Locked 3D Wide-Brimmed Hat (0.000 px front/back rim seam!)
+    if hat_front_layer and hat_back_layer:
+        mid_hf = lid_to_mid.get(hat_front_layer) or hat_front_layer
+        mid_hb = lid_to_mid.get(hat_back_layer) or hat_back_layer
+
+        head = _ensure_warp(mcp, head, "DeformHatFront3D", "DeformHatFront3D", "DeformHeadContainer", [mid_hf], 5, 4)
+        if hat_tip_physics:
+            head = _ensure_warp(mcp, head, "DeformHatFrontPhys", "DeformHatFrontPhys", "DeformHatFront3D", [mid_hf], 5, 4)
+        head = _ensure_warp(mcp, head, "DeformHatBack3D", "DeformHatBack3D", "DeformHeadContainer", [mid_hb], 5, 4)
+
+        def v_seam(u: float) -> float:
+            return hat_seam_y + hat_seam_tilt * (max(0.0, u - 0.22) ** 1.55)
+
+        def brim_front_delta(u: float, ax: float, ay: float) -> tuple[float, float]:
+            dx = 0.0
+            dy = 0.0
+            nx = ax / 45.0
+            ny = ay / 30.0
+            center_w = math.exp(-((u - 0.48) / 0.36) ** 2)
+            if nx < 0:
+                far_tuck = (_clamp01((0.32 - u) / 0.32) ** 1.4) * 0.024
+                dx += (-0.014 - 0.028 * center_w + far_tuck) * (-nx)
+                dy += (-0.010 * (1.0 - u) + 0.012 * u) * (-nx)
+            elif nx > 0:
+                far_tuck = (_clamp01((u - 0.68) / 0.32) ** 1.4) * 0.024
+                dx += (+0.014 + 0.028 * center_w - far_tuck) * nx
+                dy += (+0.012 * (1.0 - u) - 0.010 * u) * nx
+            pitch_arch = 0.52 + 0.48 * center_w
+            if ny < 0:
+                dy += +0.048 * pitch_arch * (-ny)
+            elif ny > 0:
+                dy += -0.052 * pitch_arch * ny
+            return dx, dy
+
+        # Front Hat 3D (shared seam-lock plateau at v >= vs - 0.08 + cone_mask on wing)
+        rows, cols, _, base = _get_warp_neutral(mcp, "DeformHatFront3D")
+        for ax in (-45.0, 0.0, 45.0):
+            for ay in (-30.0, 0.0, 30.0):
+                pts = list(base)
+                for r in range(rows):
+                    for c in range(cols):
+                        idx = 2 * (r * cols + c)
+                        u, v = base[idx], base[idx + 1]
+                        vs = v_seam(u)
+                        bdx, bdy = brim_front_delta(u, ax, ay)
+                        cone_mask = _clamp01((u - hat_cone_start_u) / 0.18) if hat_cone_start_u > 0.0 else 1.0
+                        h = _clamp01(((vs - 0.08) - v) / max(0.18, vs - 0.08)) * cone_mask
+                        pts[idx] = u + bdx * (1.0 - 0.78 * (h ** 1.10))
+                        pts[idx + 1] = v + bdy * (1.0 - 0.84 * (h ** 1.05))
+                head = _safe_warp_keyform(mcp, head, "DeformHatFront3D", {"ParamAngleX": ax, "ParamAngleY": ay}, pts)
+        summary["hat_warps"].append("DeformHatFront3D")
+
+        # Back Hat 3D (identical brim_front_delta across v <= vs + 0.09 -> 0.000 px seam gap!)
+        rows, cols, _, base = _get_warp_neutral(mcp, "DeformHatBack3D")
+        for ax in (-45.0, 0.0, 45.0):
+            for ay in (-30.0, 0.0, 30.0):
+                pts = list(base)
+                nx = ax / 45.0
+                ny = ay / 30.0
+                for r in range(rows):
+                    for c in range(cols):
+                        idx = 2 * (r * cols + c)
+                        u, v = base[idx], base[idx + 1]
+                        vs = v_seam(u)
+                        bdx, bdy = brim_front_delta(u, ax, ay)
+                        vs_lock = vs + 0.09
+                        d = _clamp01((v - vs_lock) / max(0.20, 0.95 - vs_lock)) ** 0.92
+                        center_w = math.exp(-((u - 0.50) / 0.38) ** 2)
+                        rear_dx = 0.0
+                        rear_dy = 0.0
+                        if nx < 0:
+                            far_tuck = (_clamp01((0.35 - u) / 0.35) ** 1.3) * 0.030
+                            rear_dx = (+0.022 + 0.024 * center_w + far_tuck) * (-nx)
+                            rear_dy = (-0.012 * (1.0 - u) + 0.014 * u) * (-nx)
+                        elif nx > 0:
+                            far_tuck = (_clamp01((u - 0.65) / 0.35) ** 1.3) * 0.030
+                            rear_dx = (-0.022 - 0.024 * center_w - far_tuck) * nx
+                            rear_dy = (+0.014 * (1.0 - u) - 0.012 * u) * nx
+                        pitch_arch = 0.55 + 0.45 * center_w
+                        if ny < 0:
+                            rear_dy += -0.050 * pitch_arch * (-ny)
+                        elif ny > 0:
+                            rear_dy += +0.052 * pitch_arch * ny
+                        pts[idx] = u + bdx * (1.0 - d) + rear_dx * d
+                        pts[idx + 1] = v + bdy * (1.0 - d) + rear_dy * d
+                head = _safe_warp_keyform(mcp, head, "DeformHatBack3D", {"ParamAngleX": ax, "ParamAngleY": ay}, pts)
+        summary["hat_warps"].append("DeformHatBack3D")
+
+        if hat_tip_physics:
+            rows, cols, _, base = _get_warp_neutral(mcp, "DeformHatFrontPhys")
+            for pv in (-1.0, 1.0):
+                pts = list(base)
+                for r in range(rows):
+                    for c in range(cols):
+                        idx = 2 * (r * cols + c)
+                        u, v = base[idx], base[idx + 1]
+                        w_tip = (_clamp01((0.26 - v) / 0.26) ** 1.6) * _clamp01((u - 0.35) / 0.30)
+                        w_end = (_clamp01((u - 0.76) / 0.20) ** 1.5) * _clamp01((0.58 - v) / 0.25)
+                        w = max(w_tip * 0.75, w_end)
+                        pts[idx] = u + pv * 0.022 * w
+                        pts[idx + 1] = v - 0.008 * abs(pv) * w + pv * 0.010 * w_end
+                head = _safe_warp_keyform(mcp, head, "DeformHatFrontPhys", {"ParamHairBack": pv}, pts)
+            summary["hat_warps"].append("DeformHatFrontPhys")
+
+    cp = mcp.call("history_checkpoint", {
+        "summary": checkpoint_summary,
+        "expected_history_head_node_id": head,
+    })
+    head = mcp.next_head(cp)
+    summary["ok"] = True
+    summary["historyHeadNodeId"] = head
+    return summary
 
 
 def main():
@@ -774,8 +1288,21 @@ def main():
     p2.add_argument("--fade-sec", type=float, default=0.16)
     p2.add_argument("--no-clear-hotkey", action="store_true", help="Skip adding Alt+0 RemoveAllExpressions hotkey")
 
-    p3 = sub.add_parser("bind-blink-guards", help="Bind blink-proof native eye hiding + blink-contained iris overlay squash/fade in live Auto_Vtb")
-    p3.add_argument("--manifest", required=True, help="JSON manifest describing native eyes and eye-inside overlays")
+    p3 = sub.add_parser("bind-blink-guards", help="Bind blink-proof native eye hiding, blink-contained iris squash/fade & blink-hug/adaptive tears in live Auto_Vtb")
+    p3.add_argument("--manifest", required=True, help="JSON manifest describing native eyes, iris overlays, and optional blink-hug/adaptive tears")
+
+    p4 = sub.add_parser("polish-head-3d", help="Apply generalized 3D cylindrical hair/hairpin head-wrap, optional 3-plane side hair & airtight seam-locked 3D hat")
+    p4.add_argument("--no-hair-wrap", action="store_true", help="Skip front/back hair & hairpin 3D head-wrap overhaul")
+    p4.add_argument("--back-physics-scale", type=float, default=0.68, help="Scale factor for DeformHairBackPhysics sway (default: 0.68)")
+    p4.add_argument("--side-hair-r-layer", default="", help="Optional layer_id or mesh_id for right mid-depth side hair")
+    p4.add_argument("--side-hair-l-layer", default="", help="Optional layer_id or mesh_id for left mid-depth side hair")
+    p4.add_argument("--hat-front-layer", default="", help="Optional layer_id or mesh_id for front hat crown/rim")
+    p4.add_argument("--hat-back-layer", default="", help="Optional layer_id or mesh_id for rear hat underside")
+    p4.add_argument("--hat-seam-y", type=float, default=0.30, help="Normalized DeformHeadContainer Y of front/back hat brim seam (default: 0.30)")
+    p4.add_argument("--hat-seam-tilt", type=float, default=0.36, help="Diagonal tilt drop of hat brim seam across U (default: 0.36; use 0.0 for level brims)")
+    p4.add_argument("--hat-cone-start-u", type=float, default=0.28, help="Normalized U where hat cone rises above brim wing (default: 0.28)")
+    p4.add_argument("--no-hat-tip-physics", action="store_true", help="Skip DeformHatFrontPhys brim-locked tip bounce")
+    p4.add_argument("--checkpoint-summary", default="v2.3 generalized 3D head/hair/hat polish")
 
     args = ap.parse_args()
     if args.cmd == "compact-psd2live":
@@ -804,6 +1331,20 @@ def main():
         )
     elif args.cmd == "bind-blink-guards":
         res = bind_blink_guards_live(args.manifest)
+    elif args.cmd == "polish-head-3d":
+        res = polish_head_3d_live(
+            fix_hair_wrap=not args.no_hair_wrap,
+            back_physics_scale=args.back_physics_scale,
+            side_hair_r_layer=args.side_hair_r_layer,
+            side_hair_l_layer=args.side_hair_l_layer,
+            hat_front_layer=args.hat_front_layer,
+            hat_back_layer=args.hat_back_layer,
+            hat_seam_y=args.hat_seam_y,
+            hat_seam_tilt=args.hat_seam_tilt,
+            hat_cone_start_u=args.hat_cone_start_u,
+            hat_tip_physics=not args.no_hat_tip_physics,
+            checkpoint_summary=args.checkpoint_summary,
+        )
     else:
         raise ValueError(args.cmd)
 

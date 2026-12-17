@@ -19,7 +19,7 @@
 - **C · 手动绑定**　想自己绑模型，选 C。程序会在 Auto_Vtb 中打开修好的 3840 × 3840 分层 PSD。手动导出后仍可运行校验、生成图标和归档工程。
 - **D · Nano Banana 高清生成式拆图直导**　**无需安装本地 `see-through` 拆图与 `RealESRGAN` 超分**！直接启用 Nano Banana（`image-generator`）并行生成高分辨率干净拆图，经轻量 CPU 白底去边与 ECC 对齐直接组装 `3840 × 3840` HD PSD 导入 Auto_Vtb 并衔接后续绑骨与全模型 1:1 轮廓精修；同样支持对已有 `.psd2live` 工程做热替换精修与哨兵瘦身。
 - **可选扩展项（任意模式 A / B / D 按需启用）**：
-  - **9 套定制二次元表情包（`Alt+1~9` / `Alt+0`）**：4× 超采样手绘质感贴图（星星眼 / 脸红 / 黑脸 / 含泪 / 月牙笑眼 / 汗滴 / 生气 / 蚊香 / 爱心），内置**闭眼纵向压扁防穿模**、**5 档眨眼全清零防漏原生眼**，并按 VTube Studio 原生 `UnityRawInput.RawKey`（主键盘 `N1..N9`/`N0` 或小键盘 `Numpad1..9`）自动绑定双端热键。
+  - **9 套定制二次元表情包（`Alt+1~9` / `Alt+0`）与 3D 头部立体精修（`polish-head-3d`）**：4× 超采样手绘质感贴图（星星眼 / 脸红 / 黑脸 / 含泪 / 月牙笑眼 / 汗滴 / 生气 / 蚊香 / 爱心），内置**闭眼纵向压扁防穿模**、**5 档眨眼全清零防漏原生眼**、**`DeformEyeShapeR/L` 3D 眼眶锁泪 + 笑眼贴合弧形泪膜与闭眼贴合**、**原画风 4× 耳朵重绘**、**3D 圆柱包头头发/发卡 + 中景三层立体侧发**、**前后 0 px 锁缝 3D 宽檐帽**，并按 VTube Studio 原生 `UnityRawInput.RawKey` 自动绑定双端热键。
   - **快捷键切换姿态/道具模式（如手柄模式 `Alt+G`）**：内置强制 **3× 放大五指握持解剖复核**、拇指缝封闭白底抠除与袖口三层前后拆叠。
   - **`Java heap space` 防 OOM 双保险（自动 `-Xmx` 扩容 + `pipeline_compact_psd2live`）**：启动 Auto_Vtb 时自动按宿主机内存保障 `Auto_Vtb.cfg` 的 `-Xmx` 堆下限（`8g`/`10g`/`12g`，不降级用户更高配置），并可将数千份历史快照无损收敛为单个干净根 HEAD 节点（最高 **48× 内存解压瘦身**，彻底根治 `Java heap space` 闪退与保存卡死）。
 
@@ -98,6 +98,14 @@
 ![眨眼穿模与笑眼漏眼修复前后对比：闭眼穿出眼皮的爱心与星星修复为随眼睑压扁并全闭归零，旧笑眼弧度怪与眨眼漏原生眼修复为纯圆弧月牙 v2 且 5 档眨眼零漏出](./assets/blink-fix-v23.jpg)
 
 ![复合表情冲突修复前后对比：阴脸+笑眼漏黑斑、阴脸+蚊香左右明暗不对称及星心/笑蚊重叠通过对称阴脸层级、4D 瞳孔隐身与双重互斥彻底根治](./assets/composite-fix-v23.jpg)
+
+### 3D 眼眶锁泪、原画风耳朵重绘、三层立体侧发与前后锁缝 3D 宽檐帽（`polish-head-3d`）
+
+![泪水贴合、3D 眼眶锁泪与原画风耳朵重绘前后对比：笑眼弧形贴合泪膜、迁入 DeformEyeShapeR/L 消除低头抬头泪水漂移，以及 4× 重绘暖桃色原画线稿耳朵](./assets/tears-ears-v23.jpg)
+
+![侧脸头发 3D 圆柱包头、中景立体侧发与锁缝 3D 魔女帽前后对比：消除侧转扁平脱头与静止发卡，补齐前/中/后三层立体侧发视差，并实现低头压檐与抬头展开星空帽底的 0 px 锁缝 3D 立体帽](./assets/head-3d-wrap-v23.jpg)
+
+将眼眶类表情原生迁入 `DeformEyeShapeR/L`（独占空标签 `face_detail`，0 移位）彻底解决俯仰/转头泪水脱眶，配合笑眼弧形泪膜与闭眼贴合；在 `earwear` 槽原画风 4× 重绘双耳；并通过 `step4d_expressions_and_compact.py polish-head-3d` 一键完成 3D 圆柱包头头发/发卡重构、前/中/后三层立体侧发与前后 `0.000 px` 锁缝 3D 宽檐帽及帽尖物理。
 
 ### 可选扩展 · 快捷键切换五指手柄直播模式（`Alt+G`）
 
@@ -250,7 +258,7 @@ live2d-auto-pipeline/
     ├── step4a_prep_arm_hand_assets.py         # 阶段 4A（Mode B）：通用手臂分段与三视角手掌构建
     ├── step4b_articulated_arms_hands.py       # 阶段 4B（Mode B）：风险驱动全关节手臂与十指绑定
     ├── step4c_mode_d_studio_refinement.py     # Mode D：4K 抠图对齐、姿态拆分、哨兵瘦身与热键模式注入
-    ├── step4d_expressions_and_compact.py      # v2.3：.psd2live 无损防 OOM 压缩、眨眼防穿模绑定与表情热键注入
+    ├── step4d_expressions_and_compact.py      # v2.3：.psd2live 防 OOM 压缩、眨眼/泪膜防穿模、3D 头部/发帽精修与表情注入
     ├── step5_rename_cubism_model.py           # 阶段 5：Cubism 5 重命名与完整性校验
     ├── step6_generate_vts_icon.py             # 阶段 6：VTube Studio 图标与 .vtube.json 生成
     ├── step7_vts_hand_tracking.py             # 阶段 7B（Mode B）：VTS 摄像头/手机手追注入

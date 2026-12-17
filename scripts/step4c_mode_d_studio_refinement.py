@@ -1025,7 +1025,7 @@ def main():
 
     p4 = sub.add_parser("inject-toggle-mode", help="Create & register hotkey-toggled Cubism expression in model3.json & vtube.json")
     p4.add_argument("--model-dir", required=True)
-    p4.add_argument("--name", required=True, help="Cubism model ASCII name (e.g. HoshimiAkino)")
+    p4.add_argument("--name", required=True, help="Cubism model ASCII name (e.g. CharacterName)")
     p4.add_argument("--param-id", default="ParamGamepadMode")
     p4.add_argument("--slug", default="gamepad")
     p4.add_argument("--display-name", default="Gamepad Mode")

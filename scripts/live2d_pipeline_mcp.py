@@ -203,7 +203,7 @@ TOOLS = [
             "type": "object",
             "properties": {
                 "model_dir": {"type": "string", "description": "Directory containing exported *.model3.json."},
-                "name": {"type": "string", "description": "Clean ASCII model name (e.g. HoshimiAkino)."},
+                "name": {"type": "string", "description": "Clean ASCII model name (e.g. CharacterName)."},
             },
             "required": ["model_dir", "name"],
         },
@@ -477,7 +477,7 @@ TOOLS = [
             "type": "object",
             "properties": {
                 "model_dir": {"type": "string", "description": "Cubism model directory containing .model3.json and .vtube.json."},
-                "name": {"type": "string", "description": "Clean ASCII model name (e.g. HoshimiAkino)."},
+                "name": {"type": "string", "description": "Clean ASCII model name (e.g. CharacterName)."},
                 "param_id": {"type": "string", "default": "ParamGamepadMode"},
                 "slug": {"type": "string", "default": "gamepad"},
                 "display_name": {"type": "string", "default": "Gamepad Mode"},

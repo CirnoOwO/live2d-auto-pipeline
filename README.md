@@ -19,7 +19,7 @@
 - **C · Manual** opens the repaired 3840 × 3840 PSD in Auto_Vtb. After exporting your rig, you can still run validation, icon generation and archiving.
 - **D · Nano Banana High-Res Split** bypasses local `see-through` splitting and local GPU super-resolution completely — generating clean high-resolution separated layers directly with Nano Banana (`image-generator`) + lightweight CPU white-matte defringe & ECC alignment, assembling a `3840 × 3840` HD PSD straight into Auto_Vtb for full downstream rigging and 1:1 outline polish. Also supports post-rig hot-swap refinement & sentinel-guarded pruning on existing `.psd2live` projects.
 - **Optional Add-ons (Any Mode A / B / D, opt-in only)**:
-  - **Custom 9-Expression Anime Pack (`Alt+1..9` / `Alt+0`)**: 4× supersampled custom overlays (Star Eyes, Blush, Gloom Shadow, Tears, Happy Crescent Eyes, Sweatdrop, Angry Vein, Dizzy Spirals, Heart Eyes) with **blink-contained iris squash/fade** (zero poke-out on closed eyes), **5-key blink-proof native eye hiding**, and verified VTube Studio `UnityRawInput.RawKey` hotkeys (`N1..N9` / `N0`, or `Numpad1..9`).
+  - **Custom 9-Expression Anime Pack (`Alt+1..9` / `Alt+0`) & 3D Head/Hair/Hat Polish (`polish-head-3d`)**: 4× supersampled custom overlays (Star Eyes, Blush, Gloom Shadow, Tears, Happy Crescent Eyes, Sweatdrop, Angry Vein, Dizzy Spirals, Heart Eyes) with **blink-contained iris squash/fade**, **5-key blink-proof native eye hiding**, **native `DeformEyeShapeR/L` 3D eye-socket lock + adaptive happy-fitted/blink-hug tears**, **art-style 4× ear replacement**, **3D cylindrical hair/hairpin wrap + 3-plane mid-depth side hair**, **airtight `0.000 px` seam-locked 3D wide-brimmed hat**, and verified VTube Studio `UnityRawInput.RawKey` hotkeys (`N1..N9` / `N0`, or `Numpad1..9`).
   - **Hotkey-Toggled Pose/Prop Modes (e.g. Gamepad Mode `Alt+G`)**: Mandatory `3×` zoomed **5-finger ergonomic grip audit**, enclosed thumb-gap matting, and 3-way sleeve/vest depth split.
   - **`Java heap space` Anti-OOM Dual-Guard (`ensure_auto_vtb_cfg_workspace` + `pipeline_compact_psd2live`)**: Automatically enforces a RAM-aware JVM `-Xmx` floor in `Auto_Vtb.cfg` (`8g`/`10g`/`12g`, never downgrading higher user values) AND losslessly collapses multi-thousand-snapshot `.psd2live` archives down to 1 clean root HEAD node (up to **48× lower uncompressed RAM footprint** — eliminating `Java heap space` OOM crashes and slow saves).
 
@@ -98,6 +98,14 @@ Replaces generic built-in presets with 9 crisp 4× supersampled overlays bound t
 ![Before vs After blink containment and happy-eye fix: closed-eye heart and star poke-out resolved with vertical eyelid squash and zero opacity, and uncanny leaky smile eye replaced by clean crescent v2 with zero native eye bleed-through](./assets/blink-fix-v23.jpg)
 
 ![Before vs After composite expression audit: Gloom+Happy dark oval blobs and Gloom+Dizzy left-right shading asymmetry fixed with symmetrical shadow placement below front hair, 4D gloom-eye hiding, and Star/Heart & Happy/Dizzy dual-layer mutex](./assets/composite-fix-v23.jpg)
+
+### 3D Eye-Socket Lock, Art-Style Ears, 3-Plane Side Hair & Airtight 3D Hat (`polish-head-3d`)
+
+![Before vs After tears fitting, 3D eye-socket lock and art-style ear redraw: floating straight tears replaced with 4× crescent-hugging happy tears, pitch-drifting tears moved into DeformEyeShapeR/L for 0 px drift, and low-res grey ears replaced with warm peach anime-outlined ears](./assets/tears-ears-v23.jpg)
+
+![Before vs After 3D head polish: flat detached side-turn hair and static hairpins rebuilt with 3D cylindrical head-wrap and 3-plane mid-depth side hair, plus an airtight 0 px seam-locked 3D witch hat with pitch brim dip/lift and starry underside dome reveal](./assets/head-3d-wrap-v23.jpg)
+
+Natively mounts eye-socket overlays into `DeformEyeShapeR/L` (via empty `face_detail`) so tears stay pixel-locked across `AngleY=±30°` / `AngleX=±45°` with curved happy-eye tears and blink-hug lift; upgrades legacy ears on `earwear`; and runs `step4d_expressions_and_compact.py polish-head-3d` for symmetric 3D cylindrical hair/hairpin wrapping, 3-plane `Front > Side > Back` side hair, and `0.000 px` seam-locked 3D wide-brimmed hats with tip physics.
 
 ### Optional Add-on · Hotkey-toggled 5-finger Gamepad Mode (`Alt+G`)
 
@@ -250,7 +258,7 @@ live2d-auto-pipeline/
     ├── step4a_prep_arm_hand_assets.py         # Phase 4A (Mode B): Generalized arm & 3-view hand prep
     ├── step4b_articulated_arms_hands.py       # Phase 4B (Mode B): Risk-driven articulated arm & 10-finger rig
     ├── step4c_mode_d_studio_refinement.py     # Mode D: 4K matte/ECC align, pose split, sentinel prune & toggle inject
-    ├── step4d_expressions_and_compact.py      # v2.3: Lossless .psd2live compactor, blink guards & expression packager
+    ├── step4d_expressions_and_compact.py      # v2.3: .psd2live compactor, blink/tear guards, 3D head/hair/hat polish & expressions
     ├── step5_rename_cubism_model.py           # Phase 5: Cubism 5 renaming & JSON/atlas validator
     ├── step6_generate_vts_icon.py             # Phase 6: VTube Studio icon + .vtube.json generator
     ├── step7_vts_hand_tracking.py             # Phase 7B (Mode B): VTS webcam & Android tracking injector
